@@ -20,6 +20,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Check volume policy
+        run: |
+          mkdir -p /tmp/es100-tests
+          javac -d /tmp/es100-tests app/src/main/java/com/es100/audiopro/VolumePolicy.java tests/VolumePolicyTest.java
+          java -cp /tmp/es100-tests com.es100.audiopro.VolumePolicyTest
       - run: gradle :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
