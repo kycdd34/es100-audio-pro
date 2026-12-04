@@ -21,19 +21,19 @@ public class MainActivity extends Activity {
  final Handler h=new Handler(Looper.getMainLooper());
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  int preferredTransport=0; volatile BluetoothSocket socket; volatile BluetoothGatt activeGatt; volatile int generation; volatile Session session;
- LinearLayout root,body,nav; TextView status; final Map<String,TextView> liveRows=new HashMap<>(); Dial liveDial; boolean polling=false; int tab=0; volatile boolean busy=false,ready=false; boolean autoTried=false; String message="연결 대기";
- volatile byte[] details,extra,state,eq,battery; String deviceAddress=""; int oldSource=-1;
- AudioManager audio; boolean auto=false; volatile boolean foreground=false;
+ ScrollView sc; LinearLayout root,body,nav; TextView status; final Map<String,TextView> liveRows=new HashMap<>(); Dial liveDial; boolean polling=false; int tab=0; volatile boolean busy=false,ready=false; String message="연결 대기";
+ volatile byte[] details,extra,state,eq,battery; String deviceAddress="";
+ AudioManager audio; volatile boolean foreground=false;
  final String[] bands={"31.5","63","125","250","500","1k","2k","4k","8k","16k"};
  final String[] codecs={"SBC","AAC","aptX","aptX HD","LDAC"};
  interface Task {void run(Session s)throws Exception;}
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
- int u(byte b){return b&255;} int s16(byte[] p,int i){return (short)((u(p[i])<<8)|u(p[i+1]));}
- byte[] word(int n){return new byte[]{(byte)(n>>8),(byte)n};}
- int input(byte[] p){return (u(p[4])>>6)&3;} int volumeOffset(byte[] p){return 7;} int activeVolume(byte[] p){return s16(p,volumeOffset(p));} int volume(){return activeVolume(state);} String db(int n){return String.format(Locale.ROOT,"%.1f dB",n/256.0);}
+ int u(byte b){return Es100Protocol.u(b);} int s16(byte[] p,int i){return Es100Protocol.s16(p,i);}
+ byte[] word(int n){return Es100Protocol.word(n);}
+ int input(byte[] p){return Es100Protocol.input(p);} int activeVolume(byte[] p){return s16(p,Es100Protocol.MAIN);} int volume(){return activeVolume(state);} String db(int n){return String.format(Locale.ROOT,"%.1f dB",n/256.0);}
  boolean valid(byte[] p,int n){return p!=null&&p.length>=n;}
  String controlBlock(){if(!ready||session==null)return "기기 연결 필요";if(!supported())return "펌웨어 2.0.2만 지원";if(session.ble!=null)return "Classic 연결 필요";if(!foreground)return "앱 화면 활성화 필요";return "";} boolean canWrite(){return controlBlock().isEmpty();}
- boolean activeHigh(byte[] p){return (p[6]&1)!=0?(p[6]&64)!=0:(p[6]&32)!=0;}
+ boolean activeHigh(byte[] p){return Es100Protocol.high(p);}
  int volumeCeiling(byte[] p,byte[] lim){return VolumePolicy.ceiling(activeHigh(p),s16(lim,8));}
  boolean volumeContext(byte[] p){return valid(p,16)&&input(p)!=1&&(p[3]&128)==0;}
  boolean supported(){return valid(details,9)&&u(details[6])==2&&u(details[7])==0&&u(details[8])==2;}
@@ -42,7 +42,7 @@ public class MainActivity extends Activity {
  TextView label(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(4),0,dp(4));return t;}
  String help(String k){
  if(k.contains("ANALOG VOLUME")||k.contains("아날로그 볼륨"))return "ES100 내부 아날로그 증폭단의 음량입니다. 값이 0 dB에 가까울수록 소리가 커집니다. 다이얼을 놓으면 설정을 전송하고 기기 응답을 확인합니다. 표시값은 실제 출력 음압을 보장하지 않습니다.";
- if(k.contains("DIGITAL SOURCE")||k.contains("휴대폰 미디어")||k.contains("자동 최대화"))return "휴대폰 미디어 음량 표시입니다. 자동 최대화는 안전상 비활성화되어 있습니다.";
+ if(k.contains("DIGITAL SOURCE")||k.contains("휴대폰 미디어")||k.contains("자동 최대화"))return "휴대폰 미디어 음량 표시입니다. 직접 미디어 음량을 조절할 수 있습니다.";
  
  if(k.contains("음소거"))return "ES100의 출력 음소거를 켜거나 끕니다. 해제하면 이전 음량이 복원됩니다. 별도 확인창은 표시하지 않으며 높은 음량에서는 안전 제한이 적용됩니다.";
  if(k.contains("Bluetooth codec"))return "블루투스 오디오 압축 방식입니다. SBC, AAC, aptX, aptX HD, LDAC 등은 송신기와 수신기 모두 지원해야 합니다. USB PCM은 블루투스 코덱을 사용하지 않습니다.";
@@ -72,20 +72,20 @@ public class MainActivity extends Activity {
  LinearLayout card(LinearLayout parent){LinearLayout c=col();c.setBackground(bg(CARD,18));c.setPadding(dp(16),dp(13),dp(16),dp(13));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);parent.addView(c,p);return c;}
  Button button(LinearLayout p,String s,Runnable action,boolean enable){Button b=new Button(this);b.setAllCaps(false);b.setText(s);b.setTextColor(enable?WHITE:GRAY);b.setBackgroundTintList(ColorStateList.valueOf(0xff29394b));b.setEnabled(enable);LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);r.addView(b,new LinearLayout.LayoutParams(0,dp(50),1));r.addView(infoIcon(s),new LinearLayout.LayoutParams(dp(40),dp(48)));p.addView(r);b.setOnClickListener(v->action.run());b.setOnLongClickListener(v->{explain(s);return true;});return b;}
  void row(LinearLayout p,String a,String b){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);TextView x=label(a,14,GRAY),y=label(b,15,WHITE);r.addView(x,new LinearLayout.LayoutParams(0,-2,1));r.addView(y);liveRows.put(a,y);r.addView(infoIcon(a),new LinearLayout.LayoutParams(dp(40),dp(44)));x.setOnClickListener(v->explain(a));p.addView(r);}
- @Override public void onCreate(Bundle b){super.onCreate(b);audio=getSystemService(AudioManager.class);auto=false;
+ @Override public void onCreate(Bundle b){super.onCreate(b);audio=getSystemService(AudioManager.class);
  root=col();root.setBackgroundColor(BG);setContentView(root);
  root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(16)+x.left,dp(8)+x.top,dp(16)+x.right,dp(8)+x.bottom);return i;});root.requestApplyInsets();
- root.addView(label("HIGH FIDELITY  /  REFERENCE SERIES",11,GOLD));TextView title=label("ES100 PRO 2.6",30,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",0));root.addView(title);status=label(message,13,GREEN);root.addView(status);
- ScrollView sc=new DialScrollView(this);body=col();sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));nav=new LinearLayout(this);root.addView(nav);render();
+ root.addView(label("HIGH FIDELITY  /  REFERENCE SERIES",11,GOLD));TextView title=label("ES100 PRO 3.0",30,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",0));root.addView(title);status=label(message,13,GREEN);root.addView(status);
+ sc=new DialScrollView(this);body=col();sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));nav=new LinearLayout(this);root.addView(nav);render();
  }
- void render(){if(body==null)return;status.setText(message);liveRows.clear();liveDial=null;body.removeAllViews();nav.removeAllViews();String[] tabs={"볼륨","EQ","사운드","기기"};for(int i=0;i<4;i++){final int t=i;TextView v=label(tabs[i],14,tab==i?GOLD:GRAY);v.setGravity(Gravity.CENTER);v.setBackground(bg(tab==i?CARD:BG,12));nav.addView(v,new LinearLayout.LayoutParams(0,dp(52),1));v.setOnClickListener(w->{if(!rotating&&!busy){tab=t;render();}});}
+ void render(){if(body==null)return;int savedY=sc==null?0:sc.getScrollY();status.setText(message);liveRows.clear();liveDial=null;body.removeAllViews();nav.removeAllViews();String[] tabs={"볼륨","EQ","사운드","기기"};for(int i=0;i<4;i++){final int t=i;TextView v=label(tabs[i],14,tab==i?GOLD:GRAY);v.setGravity(Gravity.CENTER);v.setBackground(bg(tab==i?CARD:BG,12));nav.addView(v,new LinearLayout.LayoutParams(0,dp(52),1));v.setOnClickListener(w->{if(!rotating&&!busy){tab=t;if(sc!=null)sc.scrollTo(0,0);render();}});}
  if(!ready){LinearLayout c=card(body);heading(c,"EARSTUDIO CONNECTION");c.addView(label("ES100 제어 연결",23,WHITE));button(c,"EarStudio 연결",()->{preferredTransport=0;start();},!busy);button(c,"USB DAC / BLE 연결",()->{preferredTransport=1;start();},!busy);button(c,"Bluetooth Classic 연결",()->{preferredTransport=2;start();},!busy);c.addView(label("USB DAC 사용 중에도 블루투스를 켜 두세요. 다른 EarStudio 제어 앱은 종료해 주세요.",12,GRAY));button(c,"연결 해제",()->disconnect(),true);return;}
  boolean can=canWrite()&&!busy;
  if(tab==0){LinearLayout c=card(body);heading(c,"LIVE AUDIO");int codec=u(extra[3])&15;row(c,"오디오 연결",input(state)==1?"USB DAC":input(state)>=2?"Bluetooth":"대기");row(c,"Bluetooth codec",input(state)==1?"USB PCM":input(state)==0?"대기 (마지막: "+(codec<codecs.length?codecs[codec]:"미확인")+")":codec<codecs.length?codecs[codec]:"알 수 없음");row(c,"입력 / 샘플레이트",new String[]{"대기","USB","Bluetooth 1","Bluetooth 2"}[(u(state[4])>>6)&3]+" / "+new String[]{"44.1","48","88.2","96"}[(u(state[4])>>2)&3]+" kHz");row(c,"비트 / 출력",((state[5]&8)!=0?"24":"16")+" bit / "+((state[6]&1)!=0?"3.5 mm":"2.5 mm"));row(c,"배터리",(u(state[1])&127)+"%");
- c=card(body);heading(c,input(state)==1?"USB DAC / ANALOG VOLUME":"PRECISION ANALOG VOLUME");liveDial=new Dial(this,s16(state,7)/256f,!busy);c.addView(liveDial,new LinearLayout.LayoutParams(-1,dp(240)));c.addView(label("원형 테두리를 따라 돌리세요. 반시계 방향 감소 · 시계 방향 증가 · 손을 떼면 적용",12,GRAY));row(c,"메인 볼륨",db(s16(state,7)));row(c,"통화 볼륨",db(s16(state,9)));row(c,"USB 볼륨",db(s16(state,11)));c.addView(label("연결 시 음량 유지 · 수동 증가 명령은 0.5 dB씩 확인",14,GOLD));button(c,"입력 및 볼륨 새로 읽기",()->task(s->{refresh(s);}),!busy);
+ c=card(body);heading(c,input(state)==1?"USB DAC / ANALOG VOLUME":"PRECISION ANALOG VOLUME");liveDial=new Dial(this,s16(state,7)/256f,!busy);c.addView(liveDial,new LinearLayout.LayoutParams(-1,dp(240)));c.addView(label("원형 테두리를 따라 돌리세요. 반시계 방향 감소 · 시계 방향 증가 · 손을 떼면 적용",12,GRAY));row(c,"메인 볼륨",db(s16(state,7)));row(c,"통화 볼륨",db(s16(state,9)));row(c,"USB 볼륨",db(s16(state,11)));if(input(state)==1)c.addView(label("USB 하드웨어 볼륨 변경 규격 미확인 · 아래 미디어 조절 사용",12,GRAY));c.addView(label("연결 시 음량 유지 · 수동 증가 명령은 0.5 dB씩 확인",14,GOLD));button(c,"입력 및 볼륨 새로 읽기",()->task(s->{refresh(s);}),!busy);
  LinearLayout buttons=new LinearLayout(this);c.addView(buttons);for(int delta:new int[]{-128,128}){Button b=new Button(this);b.setAllCaps(false);b.setText(delta<0?"− 0.5 dB":"+ 0.5 dB");b.setTextColor(GOLD);b.setEnabled(!busy);buttons.addView(b,new LinearLayout.LayoutParams(0,dp(52),1));b.setOnClickListener(v->changeVolume(delta));}
  button(c,(state[5]&128)!=0?"음소거 해제":"음소거",()->mute((state[5]&128)==0),can);
- c=card(body);heading(c,"DIGITAL SOURCE");row(c,"휴대폰 미디어 볼륨",sourcePercent()+"%");row(c,"자동 최대화","안전상 중지");c.addView(label("디지털 볼륨 자동 최대화는 사용하지 않습니다. USB 및 BLE는 조회 전용입니다.",12,GRAY));}
+ c=card(body);heading(c,"DIGITAL SOURCE");row(c,"휴대폰 미디어 볼륨",sourcePercent()+"%");LinearLayout digital=new LinearLayout(this);c.addView(digital);for(int d:new int[]{-1,1}){Button k=new Button(this);k.setAllCaps(false);k.setText(d<0?"미디어 −":"미디어 +");k.setEnabled(!busy);digital.addView(k,new LinearLayout.LayoutParams(0,dp(48),1));k.setOnClickListener(v->adjustSource(d));}c.addView(label("휴대폰 미디어 음량은 직접 조절합니다. 절대 볼륨 설정에 따라 ES100과 연동될 수 있습니다.",12,GRAY));}
 
  else if(tab==1){LinearLayout c=card(body);heading(c,"HARDWARE DSP / 10 BAND");if(!valid(eq,13)){c.addView(label("EQ 읽기 실패",16,WHITE));return;}c.addView(new EqGraph(this,eq.clone()),new LinearLayout.LayoutParams(-1,dp(145)));button(c,eq[1]!=0?"EQ 사용 중 · 끄기":"EQ 꺼짐 · 켜기",()->{int n=eq[1]==0?1:0;write(0x0141,new byte[]{(byte)n},0x0050,p->valid(p,13)&&p[1]==n);},can);
  gain(c,"Preamp",0,eq[2],can);for(int i=0;i<10;i++)gain(c,bands[i]+" Hz",i+1,eq[3+i],can);
@@ -97,7 +97,7 @@ public class MainActivity extends Activity {
  if(valid(details,16))level(c,"Crossfeed",u(details[13])&15,i->write(0x0120,new byte[]{(byte)i},0,p->valid(p,16)&&(u(p[13])&15)==i),can);
  c=card(body);heading(c,"AMBIENT / BATTERY");button(c,(state[14]&128)!=0?"주변 소리 끄기":"주변 소리 켜기",()->{int n=(state[14]&128)==0?1:0;write(0x0180,new byte[]{(byte)n},0x0010,p->valid(p,16)&&((p[14]&128)!=0?1:0)==n);},can);button(c,(extra[3]&128)!=0?"배터리 보호 끄기":"배터리 보호 켜기",()->{int n=(extra[3]&128)==0?1:0;write(0x0157,new byte[]{(byte)n},1,p->valid(p,11)&&((p[3]&128)!=0?1:0)==n);},can);}
  else {LinearLayout c=card(body);heading(c,"DEVICE INFORMATION");row(c,"펌웨어",u(details[6])+"."+u(details[7])+"."+u(details[8]));row(c,"기기 볼륨 제한",db(s16(extra,8)));if(valid(battery,4))row(c,"배터리 전압",((u(battery[2])<<8)|u(battery[3]))+" mV");row(c,"앰프 모드",(state[6]&1)!=0?((state[6]&64)!=0?"3.5 mm High":"3.5 mm Normal"):((state[6]&32)!=0?"2.5 mm High":"2.5 mm Normal"));c.addView(label("출력 모드 및 최대 음량 제한 변경은 안전상 이번 버전에서 제외했습니다.",12,GRAY));button(c,"기기 설정 새로 읽기",()->task(s->{refresh(s);}),!busy);button(c,"연결 해제",()->disconnect(),true);}
- if(busy)body.addView(label("기기 응답 확인 중…",12,GREEN));
+ if(busy)body.addView(label("기기 응답 확인 중…",12,GREEN));if(sc!=null)sc.post(()->sc.scrollTo(0,savedY));
  }
  interface Check{boolean ok(byte[] p);} interface Pick{void run(int n);}
  void choice(LinearLayout c,String title,String[] opts,int current,Pick pick,boolean enabled){button(c,title+"  ·  "+(current>=0&&current<opts.length?opts[current]:"알 수 없음"),()->new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(opts,current,(d,i)->{d.dismiss();pick.run(i);}).setNegativeButton("취소",null).show(),enabled);}
@@ -124,36 +124,32 @@ public class MainActivity extends Activity {
  byte[] before=s.query(0x0010);
  if(!valid(before,16))throw new IOException("볼륨 상태 응답 오류");
  state=before;
- if(!volumeContext(before)||input(before)!=input(f)||(before[6]&97)!=(f[6]&97)||activeVolume(before)!=confirmed){message="기기 상태 변경 · 추가 전송 중지";return;}
+ if(!volumeContext(before)||!Es100Protocol.samePath(before,f)||activeVolume(before)!=confirmed){message="기기 상태 변경 · 추가 전송 중지";return;}
  int step=VolumePolicy.next(confirmed,target);
  byte[] p=s.change(0x0110,word(step),0x0010);
  if(!valid(p,16))throw new IOException("볼륨 응답 길이 오류");
  state=p;
- if(input(p)!=input(f)||(p[6]&97)!=(f[6]&97)||activeVolume(p)!=step){message="볼륨 응답 불일치 · 요청 "+db(step)+" / 기기 "+db(activeVolume(p))+" · 추가 전송 중지";return;}
+ if(!Es100Protocol.samePath(p,f)||activeVolume(p)!=step){message="볼륨 응답 불일치 · 요청 "+db(step)+" / 기기 "+db(activeVolume(p))+" · 추가 전송 중지";return;}
  confirmed=activeVolume(p);
  }
  message="볼륨 적용: "+db(confirmed);
  });
  }
  void mute(boolean m){if(!canWrite())return;write(0x0111,new byte[]{(byte)(m?1:0)},0x0010,p->valid(p,16)&&((p[5]&128)!=0)==m);}
+ void adjustSource(int d){if(busy)return;try{if(audio.isVolumeFixed()){message="Android 고정 미디어 볼륨";}else{audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,d<0?AudioManager.ADJUST_LOWER:AudioManager.ADJUST_RAISE,0);message="휴대폰 미디어 볼륨 "+sourcePercent()+"%";}status.setText(message);setLive("휴대폰 미디어 볼륨",sourcePercent()+"%");}catch(Exception e){message="휴대폰 볼륨 변경 실패";status.setText(message);}}
  int sourcePercent(){int max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);return max==0?0:100*audio.getStreamVolume(AudioManager.STREAM_MUSIC)/max;}
  boolean usbAudioActive(){try{for(AudioDeviceInfo d:audio.getAudioDevicesForAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()))if(d.getType()==AudioDeviceInfo.TYPE_USB_DEVICE||d.getType()==AudioDeviceInfo.TYPE_USB_HEADSET)return true;}catch(Exception e){}return false;}
  int routeMode(){try{java.util.List<AudioDeviceInfo> active=audio.getAudioDevicesForAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build());if(active.size()!=1)return 0;AudioDeviceInfo d=active.get(0);String name=d.getProductName().toString().toLowerCase(Locale.ROOT);if(d.getType()==AudioDeviceInfo.TYPE_BLUETOOTH_A2DP&&deviceAddress.equalsIgnoreCase(d.getAddress()))return 2;if(!name.contains("earstudio")&&!name.contains("es100"))return 0;if(d.getType()==AudioDeviceInfo.TYPE_USB_DEVICE||d.getType()==AudioDeviceInfo.TYPE_USB_HEADSET)return 1;}catch(Exception e){}return 0;}
- int appliedRoute=0;
- boolean matchesRoute(byte[] p,int route){return valid(p,16)&&route!=0&&(route==1?input(p)==1:input(p)>=2)&&(p[3]&128)==0;}
- void restoreSource(){if(oldSource>=0){oldSource=-1;appliedRoute=0;}}
- void tryAuto(){ /* Disabled pending physical safety validation. No automatic audio writes. */ }
- int observedRoute=0;
- final Runnable monitor=new Runnable(){public void run(){if(!foreground)return;int route=routeMode();if(route!=observedRoute){if(oldSource>=0&&route!=appliedRoute)restoreSource();observedRoute=route;autoTried=false;}if(ready&&!busy&&!rotating&&tab==0)pollLive();h.postDelayed(this,4000);}};
+ final Runnable monitor=new Runnable(){public void run(){if(!foreground)return;if(ready&&!busy&&!rotating&&tab==0)pollLive();h.postDelayed(this,4000);}};
  void setLive(String k,String v){TextView t=liveRows.get(k);if(t!=null)t.setText(v);}
  void pollLive(){if(polling||session==null)return;polling=true;Session s=session;int g=generation;worker.execute(()->{try{if(g!=generation)return;byte[] a=s.query(0x10),x=s.query(1);if(!valid(a,16)||!valid(x,10))throw new IOException("상태 조회 응답 불완전");h.post(()->{if(g!=generation)return;polling=false;if(!foreground||!ready||busy||rotating||tab!=0)return;state=a;extra=x;int in=input(a),codec=u(x[3])&15;setLive("오디오 연결",in==1?"USB DAC":in>=2?"Bluetooth":"대기");setLive("Bluetooth codec",in==1?"USB PCM":in==0?"대기 (마지막: "+(codec<codecs.length?codecs[codec]:"미확인")+")":codec<codecs.length?codecs[codec]:"알 수 없음");setLive("입력 / 샘플레이트",new String[]{"대기","USB","Bluetooth 1","Bluetooth 2"}[in]+" / "+new String[]{"44.1","48","88.2","96"}[(u(a[4])>>2)&3]+" kHz");setLive("비트 / 출력",((a[5]&8)!=0?"24":"16")+" bit / "+((a[6]&1)!=0?"3.5 mm":"2.5 mm"));setLive("배터리",(u(a[1])&127)+"%");setLive("메인 볼륨",db(activeVolume(a)));setLive("통화 볼륨",db(s16(a,9)));setLive("USB 볼륨",db(s16(a,11)));setLive("휴대폰 미디어 볼륨",sourcePercent()+"%");setLive("제어 상태",canWrite()?"연결됨":controlBlock());if(liveDial!=null)liveDial.sync(activeVolume(a)/256f);});}catch(Exception e){h.post(()->{if(g!=generation)return;polling=false;if(!busy)fail(g,e);});}});}
 
  @Override protected void onResume(){super.onResume();foreground=true;if(ready&&!busy)render();h.post(monitor);if(!ready&&!busy&&getPreferences(0).getBoolean("connectedBefore",false)&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED)start();}
- @Override protected void onPause(){foreground=false;h.removeCallbacks(monitor);restoreSource();autoTried=false;super.onPause();}
+ @Override protected void onPause(){foreground=false;h.removeCallbacks(monitor);super.onPause();}
  void start(){if(checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},1);return;}BluetoothAdapter a=getSystemService(BluetoothManager.class).getAdapter();if(a==null||!a.isEnabled()){message="블루투스를 켜 주세요.";render();return;}ArrayList<BluetoothDevice> l=new ArrayList<>();for(BluetoothDevice d:a.getBondedDevices()){String n=d.getName();if(n!=null&&(n.toLowerCase(Locale.ROOT).contains("earstudio")||n.toLowerCase(Locale.ROOT).contains("es100")))l.add(d);}if(l.isEmpty()){message="등록된 EarStudio 없음";render();return;}if(l.size()==1)open(l.get(0));else{String[] names=new String[l.size()];for(int i=0;i<names.length;i++)names[i]=l.get(i).getName();new AlertDialog.Builder(this).setItems(names,(d,i)->open(l.get(i))).show();}}
- void open(BluetoothDevice d){disconnect();int g=generation;busy=true;message="제어 채널 연결 중";deviceAddress=d.getAddress();render();worker.execute(()->{Session s=null;try{s=new Session(d,g);session=s;s.auth();refresh(s);if(g!=generation)return;h.post(()->{if(g!=generation)return;ready=true;busy=false;message=supported()?"● 읽기 전용 안전 점검 · "+(session.ble!=null?"BLE":"Classic"):"연결됨 · 미검증 펌웨어 읽기 전용";getPreferences(0).edit().putBoolean("connectedBefore",true).apply();render();tryAuto();});}catch(Exception e){fail(g,e);}});}
+ void open(BluetoothDevice d){disconnect();int g=generation;busy=true;message="제어 채널 연결 중";deviceAddress=d.getAddress();render();worker.execute(()->{Session s=null;try{s=new Session(d,g);if(g!=generation)return;session=s;s.auth();refresh(s);if(g!=generation)return;h.post(()->{if(g!=generation)return;ready=true;busy=false;message=supported()?(session.ble!=null?"● BLE 연결 · 조회 전용":"● ES100 연결됨 · Classic"):"연결됨 · 미검증 펌웨어 조회 전용";getPreferences(0).edit().putBoolean("connectedBefore",true).apply();render();});}catch(Exception e){fail(g,e);}});}
  void refresh(Session s)throws Exception{byte[] d=s.query(0),x=s.query(1),a=s.query(0x10),b=s.query(0x70),q=s.query(0x50);if(!valid(d,9)||!valid(x,10)||!valid(a,16)||!valid(q,13))throw new IOException("기기 설정 응답 불완전");details=d;extra=x;state=a;battery=b;eq=q;}
- void task(Task t){if(busy||!ready||session==null)return;Session s=session;int g=generation;busy=true;message="기기 확인 중";render();worker.execute(()->{try{if(g!=generation)return;t.run(s);h.post(()->{if(g!=generation)return;busy=false;if(message.equals("기기 확인 중"))message=canWrite()?"● ES100 연결됨":"● 조회 전용";render();});}catch(Exception e){fail(g,e);}});}
+ void task(Task t){if(busy||!ready||session==null)return;Session s=session;int g=generation;busy=true;message="기기 확인 중";status.setText(message);worker.execute(()->{try{if(g!=generation)return;t.run(s);h.post(()->{if(g!=generation)return;busy=false;if(message.equals("기기 확인 중"))message=canWrite()?"● ES100 연결됨":"● 조회 전용";render();});}catch(Exception e){fail(g,e);}});}
  void write(int cmd,byte[] data,int query,Check check){
  if(!canWrite()){message=controlBlock();render();return;}
  task(s->{
@@ -171,7 +167,7 @@ public class MainActivity extends Activity {
  });
  }
  void fail(int g,Exception e){h.post(()->{if(g!=generation)return;disconnect();message="연결 종료 · "+(e.getMessage()==null?"응답 오류":e.getMessage());render();});}
- void disconnect(){polling=false;generation++;ready=false;busy=false;autoTried=false;rotating=false;restoreSource();BluetoothSocket x=socket;socket=null;session=null;if(x!=null)try{x.close();}catch(Exception e){}BluetoothGatt gg=activeGatt;activeGatt=null;if(gg!=null)try{gg.close();}catch(Exception e){}message="연결 해제";render();}
+ void disconnect(){polling=false;generation++;ready=false;busy=false;rotating=false;BluetoothSocket x=socket;socket=null;session=null;if(x!=null)try{x.close();}catch(Exception e){}BluetoothGatt gg=activeGatt;activeGatt=null;if(gg!=null)try{gg.close();}catch(Exception e){}message="연결 해제";render();}
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] a){super.onRequestPermissionsResult(r,p,a);if(a.length>0&&a[0]==0)start();}
  @Override protected void onDestroy(){disconnect();worker.shutdownNow();super.onDestroy();}
  class Session {
@@ -183,12 +179,11 @@ public class MainActivity extends Activity {
  }
  void openBle()throws Exception{ble=new BleLink(d,g);ble.open();}
  Runnable deadline(long ms){Runnable r=()->{try{if(sock!=null)sock.close();if(ble!=null)ble.close();}catch(Exception e){}};h.postDelayed(r,ms);return r;}
- boolean allowedCommand(int id){switch(id){case 0x0110:case 0x0111:case 0x0102:case 0x0120:case 0x0121:case 0x0123:case 0x0141:case 0x0142:case 0x0143:case 0x0144:case 0x0146:case 0x0157:case 0x0180:return true;default:return false;}}
- void send(int id,byte[] p)throws Exception{if(id>=0x0100&&id<0x0300&&(!allowedCommand(id)||!canWrite()))throw new IOException("설정 쓰기 차단");if(g!=generation)throw new IOException("취소");if(ble!=null){ble.send(id,p);return;}byte[] b=new byte[8+p.length];b[0]=(byte)255;b[1]=1;b[3]=(byte)p.length;b[4]=(byte)0xa5;b[5]=0x5a;b[6]=(byte)(id>>8);b[7]=(byte)id;System.arraycopy(p,0,b,8,p.length);out.write(b);out.flush();}
+ void send(int id,byte[] p)throws Exception{if(g!=generation)throw new IOException("취소");if(id>=0x0100&&id<0x0300&&(!Es100Protocol.validCommand(id,p)||!canWrite()))throw new IOException("설정 쓰기 차단");if(ble!=null){ble.send(id,p);return;}out.write(Es100Protocol.frame(id,p));out.flush();}
  Frame read()throws Exception{if(ble!=null)return ble.read();while(g==generation){if(in.readUnsignedByte()!=255)continue;byte[] a=new byte[7];in.readFully(a);int flags=u(a[1]);byte[] p=new byte[u(a[2])];in.readFully(p);if((flags&1)!=0){int xor=255;for(byte v:a)xor^=u(v);for(byte v:p)xor^=u(v);if(in.readUnsignedByte()!=xor)continue;}if(u(a[0])!=1||(flags&~1)!=0||u(a[3])!=165||u(a[4])!=90||(a[5]&128)==0||p.length==0)continue;return new Frame(((u(a[5])<<8)|u(a[6]))&0x7fff,p);}throw new IOException("취소");}
  void auth()throws Exception{int key=getSharedPreferences("keys",0).getInt(d.getAddress(),0);Runnable timer=deadline(180000);try{send(0x0300,word(key));while(true){Frame f=read();if(f.id==0x0304||(f.id==0x0300&&f.p[0]!=0)){getSharedPreferences("keys",0).edit().remove(d.getAddress()).apply();throw new IOException("인증 거절 · 다시 연결");}if(f.id==0x0302&&f.p[0]==0)h.post(()->{if(g==generation){message="기기가 최초 인증을 요구합니다. 전원 버튼을 짧게 한 번 눌러 주세요.";status.setText(message);}});if(f.id==0x0303&&f.p[0]==0&&f.p.length>=3){getSharedPreferences("keys",0).edit().putInt(d.getAddress(),(u(f.p[1])<<8)|u(f.p[2])).apply();return;}}}finally{h.removeCallbacks(timer);}}
  byte[] query(int id)throws Exception{Runnable t=deadline(5000);try{send(id,new byte[0]);while(true){Frame f=read();if(f.id==id){if(f.p[0]!=0)throw new IOException("조회 거절 "+Integer.toHexString(id));return f.p;}}}finally{h.removeCallbacks(t);}}
- byte[] change(int cmd,byte[] data,int id)throws Exception{if(!canWrite())throw new IOException("제어 연결 확인 필요");Runnable t=deadline(6000);try{send(cmd,data);Thread.sleep(180);send(id,new byte[0]);while(true){Frame f=read();if(f.id==cmd&&f.p[0]!=0)throw new IOException("설정 거절 "+Integer.toHexString(cmd));if(f.id==id){if(f.p[0]!=0)throw new IOException("확인 조회 실패");return f.p;}}}finally{h.removeCallbacks(t);}}
+ byte[] change(int cmd,byte[] data,int id)throws Exception{if(Es100Protocol.queryFor(cmd)!=id||!Es100Protocol.validCommand(cmd,data))throw new IOException("잘못된 설정 명령");if(!canWrite())throw new IOException("제어 연결 확인 필요");Runnable t=deadline(6000);try{send(cmd,data);Thread.sleep(180);send(id,new byte[0]);while(true){Frame f=read();if(f.id==cmd&&f.p[0]!=0)throw new IOException("설정 거절 "+Integer.toHexString(cmd));if(f.id==id){if(f.p[0]!=0)throw new IOException("확인 조회 실패");return f.p;}}}finally{h.removeCallbacks(t);}}
  }
  class BleLink {
  final BluetoothDevice device; final int gen; BluetoothGatt gatt; BluetoothGattCharacteristic command; volatile boolean closed;
@@ -245,7 +240,7 @@ public class MainActivity extends Activity {
  if(Math.abs(diff)>Math.PI/2)return true;
  float low=Math.min(-60f,original),high=Math.max(original,Math.min(volumeCeiling(state,extra)/256f,original+2f));
  accum=Math.max(low,Math.min(high,accum+(float)(diff*45/Math.toRadians(280))));
- v=accum;moved=true;invalidate();return true;
+ v=Math.round(accum*2)/2f;moved=true;invalidate();return true;
  }
  if(action==MotionEvent.ACTION_UP){
  int start=Math.round(original*256),target=Math.round(v*2)*128;

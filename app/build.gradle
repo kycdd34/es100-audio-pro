@@ -1,4 +1,9 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'com.es100.audiopro'; compileSdk 35
- defaultConfig { applicationId 'com.es100.audiopro'; minSdk 31; targetSdk 35; versionCode 26; versionName '2.6' }
+ defaultConfig { applicationId 'com.es100.audiopro'; minSdk 31; targetSdk 35; versionCode 30; versionName '3.0' }
 }
+
+tasks.register('verifyEs100Protocol', Exec) {
+ commandLine 'java', file('src/main/java/com/es100/audiopro/Es100Protocol.java').absolutePath
+}
+tasks.named('preBuild').configure { dependsOn tasks.named('verifyEs100Protocol') }
