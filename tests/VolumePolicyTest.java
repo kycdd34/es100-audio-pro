@@ -29,6 +29,10 @@ public final class VolumePolicyTest {
  eq(VolumePolicy.dragStep(-50*256,-59*256,-20*256,false,true),-59*256);
  eq(VolumePolicy.dragStep(-59*256,-59*256,-20*256,false,true),-59*256);
  eq(VolumePolicy.dragStep(-40*256,-30*256,-20*256,false,true),-40*256);
- System.out.println("VolumePolicy: 26 assertions passed");
+ eq(VolumePolicy.dragStep(c,c+512,-15*256,false,false),c+128);
+ eq(VolumePolicy.dragStep(c+128,c+512,-15*256,false,true),c+128);
+ eq(Math.round(VolumePolicy.trackDial(-32f,10f,-60f,-15f,-32f)*256),-8064);
+ eq(Math.round(VolumePolicy.trackDial(-32f,-15f,-60f,-15f,-32f)*256),-12032);
+ System.out.println("VolumePolicy: 30 assertions passed");
  }
 }

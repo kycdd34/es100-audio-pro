@@ -14,12 +14,18 @@ final class VolumePolicy {
   return Math.min(Math.min(cap,current+delta),requested);
  }
  // Latest gesture only: direct attenuation, confirmed 0.5 dB upward steps.
- // On release, finish attenuation but never a backlog of raises.
- static int dragStep(int current,int wanted,int cap,boolean held,boolean sent){
+ // On release, finish attenuation and allow one final explicitly requested 0.5 dB increase.
+ static int dragStep(int current,int wanted,int cap,boolean held,boolean releaseIncreaseSent){
   if(!valid(current))return current;
   if(wanted<current)return Math.max(MIN,wanted);
-  if(wanted<=current||current>=cap||(!held&&sent))return current;
+  if(wanted<=current||current>=cap||(!held&&releaseIncreaseSent))return current;
   return Math.min(Math.min(cap,wanted),current+STEP);
+ }
+ // Limit the upward UI target to one confirmed step ahead; do not discard rapid downward input.
+ static float trackDial(float previous,float delta,float low,float high,float actual){
+  float wanted=Math.max(low,Math.min(high,previous+delta));
+  if(delta>0)return Math.min(wanted,Math.max(low,actual+0.5f));
+  return wanted;
  }
  static int next(int current,int target){return target<=current?target:Math.min(current+STEP,target);}
 }

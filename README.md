@@ -1,11 +1,10 @@
-# ES100 Audio Pro 3.5
+# ES100 Audio Pro 3.6
 
-Current Android development scope: ES100, later XZ10; BTD700 excluded. Existing rotary design retained.
+Scope: ES100 and future XZ10. BTD700 excluded.
 
-- Dial: continuous coalesced user gestures, verified readback, direct decrease, bounded increases. No queued increases after release. USB displayed volume is a separate read-only field.
-- EQ: local 11-value draft, live graph, full-array explicit apply (0x0144), device readback 0x0050, named local presets. Enable and Q use independent verified writes.
-- USB: Classic control first even during USB playback; BLE fallback is read-only. Android route and ES100 input are separate. USB format (0x01A0) and charging (0x0151) controls use recovered documented mappings. USB format may require restart; no automatic restart. USB-specific analog volume write mapping is unverified and not implemented.
-- Digital source 100% target only under previously verified mute/idle/-60 dB conditions; never automatically unmutes.
-- Protocol fixtures and volume policy tests run in CI. Physical device verification is pending for new features.
+- Bluetooth and USB playback: the documented main analog volume field (0x0010 bytes 7–8) and command 0x0110 are used, with USB source volume (bytes 11–12) displayed separately. USB playback control through Classic is experimental and not physically validated; readback mismatch stops further commands. BLE remains read-only. USB cable alone does not establish the GAIA control connection.
+- Rotary: confirmed hardware value drives the indicator. Upward target is limited to one step ahead of confirmed hardware state; one explicit final 0.5 dB increase may be sent after release, no delayed ramp. Latest downward target sent directly.
+- EQ: draft, graph, verified full-array apply, local presets. USB format and charging controls retained.
+- Source 100%: conditional one-time initialization only; never automatically unmutes. Existing Normal -15 dB / High -20 dB caps and device limit retained.
 
-Protocol reference: https://github.com/igorgarbuz/earstudio-mac/blob/main/Docs/Protocol.md and ControlAudit.md (reverse-engineered, not vendor API).
+Reference: https://github.com/igorgarbuz/earstudio-mac/blob/main/Docs/ControlAudit.md (reverse-engineered protocol). CI tests do not establish physical audio output.
