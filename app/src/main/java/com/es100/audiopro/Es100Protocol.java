@@ -12,15 +12,15 @@ final class Es100Protocol {
  return p!=null&&p.length>=16&&p[0]==0&&input(p)!=1&&(p[3]&128)==0&&(p[5]&128)!=0&&s16(p,MAIN)==-60*256;
  }
  static int queryFor(int id){switch(id){
- case 0x0120:return 0;case 0x0157:return 1;
- case 0x0110:case 0x0111:case 0x0102:case 0x0121:case 0x0123:case 0x0180:return 0x10;
+ case 0x0120:return 0;case 0x0157:case 0x01A0:return 1;
+ case 0x0151:case 0x0110:case 0x0111:case 0x0102:case 0x0121:case 0x0123:case 0x0180:return 0x10;
  case 0x0141:case 0x0142:case 0x0143:case 0x0144:case 0x0146:return 0x50;
  default:return -1;}}
  static boolean validCommand(int id,byte[] p){if(p==null)return false;switch(id){
  case 0x0110:return p.length==2&&s16(p,0)>=-60*256&&s16(p,0)<=6*256;
- case 0x0111:case 0x0141:case 0x0157:case 0x0180:return p.length==1&&u(p[0])<=1;
+ case 0x0151:case 0x0111:case 0x0141:case 0x0157:case 0x0180:return p.length==1&&u(p[0])<=1;
  case 0x0102:case 0x0120:return p.length==1&&u(p[0])<=10;
- case 0x0121:return p.length==1&&u(p[0])<=2;
+ case 0x01A0:case 0x0121:return p.length==1&&u(p[0])<=2;
  case 0x0123:return p.length==1&&u(p[0])<=3;
  case 0x0142:return p.length==1&&p[0]>=-120&&p[0]<=120;
  case 0x0143:return p.length==2&&u(p[0])>=1&&u(p[0])<=10&&p[1]>=-120&&p[1]<=120;
@@ -41,5 +41,6 @@ final class Es100Protocol {
  check(queryFor(0x0110)==0x10&&queryFor(0x0143)==0x50&&queryFor(0x0157)==1&&queryFor(0x0120)==0);
  byte[] m=new byte[16];m[4]=(byte)128;m[5]=(byte)128;System.arraycopy(word(-60*256),0,m,MAIN,2);
  check(sourceMaxEligible(m));m[5]=0;check(!sourceMaxEligible(m));m[5]=(byte)128;m[4]=64;check(!sourceMaxEligible(m));m[4]=(byte)128;m[3]=(byte)128;check(!sourceMaxEligible(m));m[3]=0;System.arraycopy(word(-32*256),0,m,MAIN,2);check(!sourceMaxEligible(m));check(!sourceMaxEligible(new byte[5]));
- System.out.println("ES100 protocol and source maximum conditions passed");
+ check(queryFor(0x01A0)==1&&queryFor(0x0151)==0x10);check(validCommand(0x01A0,new byte[]{2})&&!validCommand(0x01A0,new byte[]{3}));check(validCommand(0x0151,new byte[]{0})&&!validCommand(0x0151,new byte[]{2}));check(validCommand(0x0144,new byte[]{-60,10,20,30,40,50,60,70,80,90,100}));
+ System.out.println("ES100 protocol, USB, EQ and source maximum conditions passed");
  }}
