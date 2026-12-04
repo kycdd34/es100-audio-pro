@@ -13,11 +13,11 @@ final class VolumePolicy {
   int delta=Math.min(allowance,requested-initial);
   return Math.min(Math.min(cap,current+delta),requested);
  }
- // Latest gesture only. 0.5 dB upward per confirmation, up to 2 dB downward while held.
- // Release permits a final bounded decrease or one explicit tap step, never a backlog of raises.
+ // Latest gesture only: direct attenuation, confirmed 0.5 dB upward steps.
+ // On release, finish attenuation but never a backlog of raises.
  static int dragStep(int current,int wanted,int cap,boolean held,boolean sent){
   if(!valid(current))return current;
-  if(wanted<current)return Math.max(MIN,Math.max(wanted,current-(held?512:512)));
+  if(wanted<current)return Math.max(MIN,wanted);
   if(wanted<=current||current>=cap||(!held&&sent))return current;
   return Math.min(Math.min(cap,wanted),current+STEP);
  }

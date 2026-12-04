@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);audio=getSystemService(AudioManager.class);
  root=col();root.setBackgroundColor(BG);setContentView(root);
  root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(16)+x.left,dp(8)+x.top,dp(16)+x.right,dp(8)+x.bottom);return i;});root.requestApplyInsets();
- root.addView(label("HIGH FIDELITY  /  REFERENCE SERIES",11,GOLD));TextView title=label("ES100 PRO 3.3",30,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",0));root.addView(title);status=label(message,13,GREEN);root.addView(status);
+ root.addView(label("HIGH FIDELITY  /  REFERENCE SERIES",11,GOLD));TextView title=label("ES100 PRO 3.4",30,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",0));root.addView(title);status=label(message,13,GREEN);root.addView(status);
  sc=new DialScrollView(this);body=col();sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));nav=new LinearLayout(this);root.addView(nav);render();
  }
  void render(){if(body==null)return;int savedY=sc==null?0:sc.getScrollY();status.setText(message);liveRows.clear();liveDial=null;body.removeAllViews();nav.removeAllViews();String[] tabs={"볼륨","EQ","사운드","기기"};for(int i=0;i<4;i++){final int t=i;TextView v=label(tabs[i],14,tab==i?GOLD:GRAY);v.setGravity(Gravity.CENTER);v.setBackground(bg(tab==i?CARD:BG,12));nav.addView(v,new LinearLayout.LayoutParams(0,dp(52),1));v.setOnClickListener(w->{if(!rotating&&!busy){tab=t;if(sc!=null)sc.scrollTo(0,0);render();}});}
@@ -137,17 +137,17 @@ public class MainActivity extends Activity {
    if(!valid(f,16)||!valid(lim,10))throw new IOException("볼륨 조회 실패");
    state=f;extra=lim;
    if(!volumeContext(f)||!Es100Protocol.samePath(d.path,f)||!VolumePolicy.valid(activeVolume(f))){result="출력 상태 변경 · 현재 값으로 갱신";return;}
-   int confirmed=activeVolume(f);
+   int confirmed=activeVolume(f);long verifiedAt=SystemClock.elapsedRealtime();
    while(liveDrag(d)){
     int desired=d.target;
     boolean held=d.held;
     int next=VolumePolicy.dragStep(confirmed,desired,volumeCeiling(f,lim),held,sent);
     if(next==confirmed){if(!held)break;Thread.sleep(25);continue;}
-    // Before each increase, verify the current hardware state and the latest gesture.
-    if(next>confirmed){
+    // A recent confirmed reply is already a hardware state read. Refresh after an idle gap.
+    if(SystemClock.elapsedRealtime()-verifiedAt>300){
      byte[] fresh=d.link.query(0x10);
      if(!valid(fresh,16))throw new IOException("볼륨 조회 실패");
-     state=fresh;
+     state=fresh;verifiedAt=SystemClock.elapsedRealtime();
      if(!volumeContext(fresh)||!Es100Protocol.samePath(f,fresh)||activeVolume(fresh)!=confirmed){result="기기 상태 변경 · 조절 중지";break;}
      if(!liveDrag(d))break;
      next=VolumePolicy.dragStep(confirmed,d.target,volumeCeiling(fresh,lim),d.held,sent);
@@ -161,11 +161,12 @@ public class MainActivity extends Activity {
     if(!valid(reply,16))throw new IOException("볼륨 응답 오류");
     state=reply;
     if(!Es100Protocol.samePath(f,reply)||activeVolume(reply)!=next){result="볼륨 응답 불일치 · 요청 "+db(next)+" / 실제 "+db(activeVolume(reply));break;}
-    confirmed=next;
+    confirmed=next;verifiedAt=SystemClock.elapsedRealtime();
     final int actual=confirmed;
     h.post(()->{if(d.gen==generation&&dragCommand==d){setLive("메인 볼륨",db(actual));status.setText("볼륨 적용: "+db(actual));d.dial.invalidate();}});
     result="볼륨 적용: "+db(confirmed);
-    if(!d.held)break;
+    // On release, finish the newest attenuation target, not an old in-flight target.
+    // dragStep rejects all queued increases once a command has been sent and the finger is lifted.
    }
   }catch(Exception e){
    if(d.gen==generation){d.cancelled=true;fail(d.gen,e);}return;
@@ -355,7 +356,7 @@ public class MainActivity extends Activity {
  return true;
  }
  @Override public boolean performClick(){super.performClick();return true;}
- protected void onDraw(Canvas c){super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)*.79f;float fraction=Math.max(0,Math.min(1,(v+60)/Math.max(1,ceiling+60)));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));for(int i=0;i<=56;i++){double a=Math.toRadians(140+i*5);p.setColor(i/56f<=fraction?GOLD:0xff394657);float len=dp(i%4==0?10:5);c.drawLine(x+(float)Math.cos(a)*r,y+(float)Math.sin(a)*r,x+(float)Math.cos(a)*(r+len),y+(float)Math.sin(a)*(r+len),p);}p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(x,y,r,new int[]{0xff344456,0xff141e2b},null,Shader.TileMode.CLAMP));c.drawCircle(x,y,r-dp(9),p);p.setShader(null);double a=Math.toRadians(140+280*fraction);p.setColor(GOLD);c.drawCircle(x+(float)Math.cos(a)*(r-dp(20)),y+(float)Math.sin(a)*(r-dp(20)),dp(4),p);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(37));c.drawText(String.format(Locale.ROOT,"%.1f",v),x,y+dp(8),p);p.setColor(GRAY);p.setTextSize(dp(13));c.drawText(dragging?"dB  /  회전 중":busy&&dragCommand!=null?"dB  /  적용 중":"dB  /  기기 조회값",x,y+dp(32),p);}
+ protected void onDraw(Canvas c){super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)*.79f;float fraction=Math.max(0,Math.min(1,(v+60)/Math.max(1,ceiling+60)));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));for(int i=0;i<=56;i++){double a=Math.toRadians(140+i*5);p.setColor(i/56f<=fraction?GOLD:0xff394657);float len=dp(i%4==0?10:5);c.drawLine(x+(float)Math.cos(a)*r,y+(float)Math.sin(a)*r,x+(float)Math.cos(a)*(r+len),y+(float)Math.sin(a)*(r+len),p);}p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(x,y,r,new int[]{0xff344456,0xff141e2b},null,Shader.TileMode.CLAMP));c.drawCircle(x,y,r-dp(9),p);p.setShader(null);double a=Math.toRadians(140+280*fraction);p.setColor(GOLD);c.drawCircle(x+(float)Math.cos(a)*(r-dp(20)),y+(float)Math.sin(a)*(r-dp(20)),dp(4),p);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(37));c.drawText(String.format(Locale.ROOT,"%.1f",valid(state,16)?activeVolume(state)/256f:v),x,y+dp(8),p);p.setColor(GRAY);p.setTextSize(dp(13));c.drawText(dragging||busy&&dragCommand!=null?String.format(Locale.ROOT,"목표 %.1f dB",v):"dB  /  기기 조회값",x,y+dp(32),p);}
  }
  class EqGraph extends View{final byte[] e;Paint p=new Paint(3);EqGraph(Context c,byte[] e){super(c);this.e=e;}protected void onDraw(Canvas c){float w=getWidth(),h=getHeight(),left=dp(12),step=(w-2*left)/9,mid=h*.43f,scale=h*.032f;p.setColor(0xff384859);p.setStrokeWidth(dp(1));for(int i=-12;i<=12;i+=6)c.drawLine(left,mid-i*scale,w-left,mid-i*scale,p);Path path=new Path();for(int i=0;i<10;i++){float x=left+step*i,y=mid-e[i+3]/10f*scale;if(i==0)path.moveTo(x,y);else path.lineTo(x,y);}p.setColor(GOLD);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));c.drawPath(path,p);p.setStyle(Paint.Style.FILL);p.setTextSize(dp(9));p.setTextAlign(Paint.Align.CENTER);for(int i=0;i<10;i++){float x=left+step*i;c.drawCircle(x,mid-e[i+3]/10f*scale,dp(3),p);c.drawText(bands[i],x,h-dp(5),p);}}}
 }

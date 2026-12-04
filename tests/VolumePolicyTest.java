@@ -19,12 +19,16 @@ public final class VolumePolicyTest {
  eq(VolumePolicy.next(c,c+512),c+128);
  eq(VolumePolicy.next(c,c-512),c-512);
  eq(VolumePolicy.dragStep(c,c+512,-15*256,true,false),c+128);
- eq(VolumePolicy.dragStep(c,c-1024,-15*256,true,false),c-512);
+ eq(VolumePolicy.dragStep(c,c-1024,-15*256,true,false),c-1024);
  eq(VolumePolicy.dragStep(c,c+512,-15*256,false,true),c);
  eq(VolumePolicy.dragStep(c,c+512,-15*256,false,false),c+128);
  eq(VolumePolicy.dragStep(c,c-128,-15*256,false,true),c-128);
  eq(VolumePolicy.dragStep(-15*256,-14*256,-15*256,true,false),-15*256);
- eq(VolumePolicy.dragStep(c,-80*256,-15*256,true,false),c-512);
- System.out.println("VolumePolicy: 22 assertions passed");
+ eq(VolumePolicy.dragStep(c,-80*256,-15*256,true,false),-60*256);
+ eq(VolumePolicy.dragStep(-44*256,-59*256,-20*256,false,true),-59*256);
+ eq(VolumePolicy.dragStep(-50*256,-59*256,-20*256,false,true),-59*256);
+ eq(VolumePolicy.dragStep(-59*256,-59*256,-20*256,false,true),-59*256);
+ eq(VolumePolicy.dragStep(-40*256,-30*256,-20*256,false,true),-40*256);
+ System.out.println("VolumePolicy: 26 assertions passed");
  }
 }
