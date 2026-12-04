@@ -8,6 +8,9 @@ final class Es100Protocol {
  static int input(byte[] p){return (u(p[4])>>6)&3;}
  static boolean high(byte[] p){return (p[6]&1)!=0?(p[6]&64)!=0:(p[6]&32)!=0;}
  static boolean samePath(byte[] a,byte[] b){return input(a)==input(b)&&(a[6]&97)==(b[6]&97)&&((a[3]^b[3])&128)==0;}
+ static boolean sourceMaxEligible(byte[] p){
+ return p!=null&&p.length>=16&&p[0]==0&&input(p)!=1&&(p[3]&128)==0&&(p[5]&128)!=0&&s16(p,MAIN)==-60*256;
+ }
  static int queryFor(int id){switch(id){
  case 0x0120:return 0;case 0x0157:return 1;
  case 0x0110:case 0x0111:case 0x0102:case 0x0121:case 0x0123:case 0x0180:return 0x10;
@@ -36,5 +39,7 @@ final class Es100Protocol {
  check(validCommand(0x0144,new byte[11]));check(!validCommand(0x0144,new byte[10]));
  check(!validCommand(0x0160,new byte[]{65}));check(!validCommand(0x0110,word(32767)));
  check(queryFor(0x0110)==0x10&&queryFor(0x0143)==0x50&&queryFor(0x0157)==1&&queryFor(0x0120)==0);
- System.out.println("ES100 protocol: 12 assertions passed");
+ byte[] m=new byte[16];m[4]=(byte)128;m[5]=(byte)128;System.arraycopy(word(-60*256),0,m,MAIN,2);
+ check(sourceMaxEligible(m));m[5]=0;check(!sourceMaxEligible(m));m[5]=(byte)128;m[4]=64;check(!sourceMaxEligible(m));m[4]=(byte)128;m[3]=(byte)128;check(!sourceMaxEligible(m));m[3]=0;System.arraycopy(word(-32*256),0,m,MAIN,2);check(!sourceMaxEligible(m));check(!sourceMaxEligible(new byte[5]));
+ System.out.println("ES100 protocol and source maximum conditions passed");
  }}
