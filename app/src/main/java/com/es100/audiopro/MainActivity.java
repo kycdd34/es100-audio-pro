@@ -72,17 +72,17 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);audio=getSystemService(AudioManager.class);auto=false;
  root=col();root.setBackgroundColor(BG);setContentView(root);
  root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(16)+x.left,dp(8)+x.top,dp(16)+x.right,dp(8)+x.bottom);return i;});root.requestApplyInsets();
- root.addView(label("HIGH FIDELITY  /  REFERENCE SERIES",11,GOLD));TextView title=label("ES100 PRO 2.2",30,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",0));root.addView(title);status=label(message,13,GREEN);root.addView(status);
- ScrollView sc=new ScrollView(this);body=col();sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));nav=new LinearLayout(this);root.addView(nav);render();
+ root.addView(label("HIGH FIDELITY  /  REFERENCE SERIES",11,GOLD));TextView title=label("ES100 PRO 2.3",30,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",0));root.addView(title);status=label(message,13,GREEN);root.addView(status);
+ ScrollView sc=new DialScrollView(this);body=col();sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));nav=new LinearLayout(this);root.addView(nav);render();
  }
- void render(){if(body==null)return;status.setText(message);body.removeAllViews();nav.removeAllViews();String[] tabs={"볼륨","EQ","사운드","기기"};for(int i=0;i<4;i++){final int t=i;TextView v=label(tabs[i],14,tab==i?GOLD:GRAY);v.setGravity(Gravity.CENTER);v.setBackground(bg(tab==i?CARD:BG,12));nav.addView(v,new LinearLayout.LayoutParams(0,dp(52),1));v.setOnClickListener(w->{if(!rotating){tab=t;render();}});}
+ void render(){if(body==null)return;status.setText(message);body.removeAllViews();nav.removeAllViews();String[] tabs={"볼륨","EQ","사운드","기기"};for(int i=0;i<4;i++){final int t=i;TextView v=label(tabs[i],14,tab==i?GOLD:GRAY);v.setGravity(Gravity.CENTER);v.setBackground(bg(tab==i?CARD:BG,12));nav.addView(v,new LinearLayout.LayoutParams(0,dp(52),1));v.setOnClickListener(w->{if(!rotating&&!busy){tab=t;render();}});}
  if(!ready){LinearLayout c=card(body);heading(c,"EARSTUDIO CONNECTION");c.addView(label("ES100 제어 연결",23,WHITE));button(c,"EarStudio 연결",()->{preferredTransport=0;start();},!busy);button(c,"USB DAC / BLE 연결",()->{preferredTransport=1;start();},!busy);button(c,"Bluetooth Classic 연결",()->{preferredTransport=2;start();},!busy);c.addView(label("USB DAC 사용 중에도 블루투스를 켜 두세요. 다른 EarStudio 제어 앱은 종료해 주세요.",12,GRAY));button(c,"연결 해제",()->disconnect(),true);return;}
  boolean can=canWrite()&&!busy;
  LinearLayout control=card(body);heading(control,"기기 제어 시험 모드");row(control,"제어 상태",can?"활성 · 출력 분리 상태에서만 사용":busy?"기기 조회 중":controlBlock());
  button(control,armed?"제어 잠금":"제어 시작 · 출력 분리 확인",()->{if(armed){armed=false;decreaseVerified=false;render();return;}new AlertDialog.Builder(this).setTitle("출력 단자 분리 확인").setMessage("이어폰과 스피커를 모두 빼고 음악을 재생하세요. 휴대폰 미디어 볼륨은 25% 이하로 설정하세요. 설정 변경 후 실제 출력은 아직 검증되지 않았습니다.").setNegativeButton("취소",null).setPositiveButton("분리 완료",(d,w)->{armed=true;decreaseVerified=false;task(a->{refresh(a);});}).show();},!busy);
  if(can)control.addView(label("먼저 음량을 낮추세요. 음량 증가와 DSP 변경은 메인 볼륨 −40 dB 이하에서만 허용됩니다.",12,GRAY));
  if(tab==0){LinearLayout c=card(body);heading(c,"LIVE AUDIO");int codec=u(extra[3])&15;row(c,"오디오 연결",input(state)==1?"USB DAC":input(state)>=2?"Bluetooth":"대기");row(c,"Bluetooth codec",input(state)==1?"USB PCM":input(state)==0?"대기 (마지막: "+(codec<codecs.length?codecs[codec]:"미확인")+")":codec<codecs.length?codecs[codec]:"알 수 없음");row(c,"입력 / 샘플레이트",new String[]{"대기","USB","Bluetooth 1","Bluetooth 2"}[(u(state[4])>>6)&3]+" / "+new String[]{"44.1","48","88.2","96"}[(u(state[4])>>2)&3]+" kHz");row(c,"비트 / 출력",((state[5]&8)!=0?"24":"16")+" bit / "+((state[6]&1)!=0?"3.5 mm":"2.5 mm"));row(c,"배터리",(u(state[1])&127)+"%");
- c=card(body);heading(c,input(state)==1?"USB DAC / ANALOG VOLUME":"PRECISION ANALOG VOLUME");c.addView(new Dial(this,s16(state,7)/256f,!busy),new LinearLayout.LayoutParams(-1,dp(240)));c.addView(label("다이얼 중앙에서 아래로 밀거나 반시계 방향으로 돌리면 감소 · 놓으면 적용",12,GRAY));row(c,"메인 볼륨 원시값",db(s16(state,7)));row(c,"통화 볼륨 원시값",db(s16(state,9)));row(c,"USB 볼륨 원시값",db(s16(state,11)));c.addView(label("실제 아날로그 출력 음량 미검증 · 표시값을 안전 음량으로 간주하지 마세요.",14,GOLD));button(c,"입력 및 볼륨 새로 읽기",()->task(s->{refresh(s);}),!busy);
+ c=card(body);heading(c,input(state)==1?"USB DAC / ANALOG VOLUME":"PRECISION ANALOG VOLUME");c.addView(new Dial(this,s16(state,7)/256f,!busy),new LinearLayout.LayoutParams(-1,dp(240)));c.addView(label("원형 테두리를 따라 돌리세요. 반시계 방향 감소 · 시계 방향 증가 · 손을 떼면 적용",12,GRAY));row(c,"메인 볼륨 원시값",db(s16(state,7)));row(c,"통화 볼륨 원시값",db(s16(state,9)));row(c,"USB 볼륨 원시값",db(s16(state,11)));c.addView(label("실제 아날로그 출력 음량 미검증 · 표시값을 안전 음량으로 간주하지 마세요.",14,GOLD));button(c,"입력 및 볼륨 새로 읽기",()->task(s->{refresh(s);}),!busy);
  LinearLayout buttons=new LinearLayout(this);c.addView(buttons);for(int delta:new int[]{-128,128}){Button b=new Button(this);b.setAllCaps(false);b.setText(delta<0?"− 0.5 dB":"+ 0.5 dB");b.setTextColor(GOLD);b.setEnabled(!busy&&(delta<0||(decreaseVerified&&activeVolume(state)<-40*256)));buttons.addView(b,new LinearLayout.LayoutParams(0,dp(52),1));b.setOnClickListener(v->changeVolume(delta));}
  button(c,(state[5]&128)!=0?"음소거 해제":"음소거",()->mute((state[5]&128)==0),can&&((state[5]&128)==0||activeVolume(state)<=-40*256));
  c=card(body);heading(c,"DIGITAL SOURCE");row(c,"휴대폰 미디어 볼륨",sourcePercent()+"%");row(c,"자동 최대화","안전상 중지");c.addView(label("디지털 볼륨 자동 최대화는 사용하지 않습니다. USB 및 BLE는 조회 전용입니다.",12,GRAY));}
@@ -122,8 +122,9 @@ public class MainActivity extends Activity {
  if(target==cur)return;
  if(!canWrite())throw new IOException("제어 조건 변경");
  byte[] p=s.change(0x0110,word(target),0x0010);
- if(!valid(p,16)||input(p)!=input(f)||(p[6]&97)!=(f[6]&97)||activeVolume(p)!=target)throw new IOException("볼륨 확인 불일치 · 출력 분리 유지");
- state=p;if(target<cur)decreaseVerified=true;message="볼륨 확인: "+db(target);
+ if(!valid(p,16))throw new IOException("볼륨 응답 길이 오류 · 출력 분리 유지");
+ state=p;if(input(p)!=input(f)||(p[6]&97)!=(f[6]&97)||activeVolume(p)!=target){armed=false;decreaseVerified=false;message="볼륨 응답 불일치 · 요청 "+db(target)+" / 기기 "+db(activeVolume(p))+" · 제어 잠금";return;}
+ if(target<cur)decreaseVerified=true;message="볼륨 확인: "+db(target);
  });
  }
  void mute(boolean m){if(!canWrite())return;write(0x0111,new byte[]{(byte)(m?1:0)},0x0010,p->valid(p,16)&&((p[5]&128)!=0)==m);}
@@ -185,19 +186,51 @@ public class MainActivity extends Activity {
  }
  static class Frame{final int id;final byte[] p;Frame(int i,byte[] a){id=i;p=a;}}
  boolean rotating=false;
+ class DialScrollView extends ScrollView {
+ DialScrollView(Context c){super(c);}
+ @Override public boolean onInterceptTouchEvent(MotionEvent e){if(rotating)return false;return super.onInterceptTouchEvent(e);}
+ }
  class Dial extends View {
- final float original,ceiling; float v,accum,lastY; double lastAngle; boolean dragging=false,vertical=false,moved=false; final boolean enabled; Paint p=new Paint(3);
- Dial(Context c,float value,boolean enabled){super(c);original=v=value;this.enabled=enabled;ceiling=Math.min(-15f,s16(extra,8)/256f);setContentDescription("아날로그 볼륨 "+value+" dB. 원형으로 드래그하여 조절");setClickable(false);}
- double angle(MotionEvent e){return Math.atan2(e.getY()-getHeight()/2f,e.getX()-getWidth()/2f);}
- float distance(MotionEvent e){return (float)Math.hypot(e.getX()-getWidth()/2f,e.getY()-getHeight()/2f);}
- @Override public boolean onTouchEvent(MotionEvent e){if(!enabled||(busy&&!dragging))return false;switch(e.getActionMasked()){
- case MotionEvent.ACTION_DOWN: dragging=true;vertical=distance(e)<dp(55);moved=false;lastY=e.getY();accum=original;lastAngle=angle(e);rotating=true;getParent().requestDisallowInterceptTouchEvent(true);invalidate();return true;
- case MotionEvent.ACTION_MOVE: if(!dragging)return false;float change;if(vertical){change=(lastY-e.getY())/dp(3);lastY=e.getY();}else{double a=angle(e),d=a-lastAngle;while(d>Math.PI)d-=2*Math.PI;while(d< -Math.PI)d+=2*Math.PI;lastAngle=a;if(distance(e)<dp(20)||Math.abs(d)>Math.PI/2)return true;change=(float)(d*45/Math.toRadians(280));}moved=true;accum=Math.max(Math.min(-60f,original),Math.min(Math.max(original,Math.min(-40f,original+0.5f)),accum+change));v=accum;invalidate();return true;
- case MotionEvent.ACTION_UP: if(!dragging)return false;dragging=false;getParent().requestDisallowInterceptTouchEvent(false);performClick();rotating=false;int start=Math.round(original*256),target=Math.round(v*2)*128;if(moved&&target!=start)requestVolume(start,target);else render();return true;
- case MotionEvent.ACTION_CANCEL: dragging=false;getParent().requestDisallowInterceptTouchEvent(false);rotating=false;render();return true;
- default:return true;}}
+ final float original,ceiling; float v,accum; double lastAngle; boolean dragging=false,moved=false,angleValid=false; int pointer=-1; final boolean enabled; Paint p=new Paint(3);
+ Dial(Context c,float value,boolean enabled){super(c);original=v=value;this.enabled=enabled;ceiling=Math.min(-15f,s16(extra,8)/256f);setContentDescription("아날로그 볼륨 "+value+" dB. 원형 테두리를 따라 회전");setClickable(true);}
+ float radius(){return Math.min(getWidth(),getHeight())*.395f;}
+ float distance(float x,float y){return (float)Math.hypot(x-getWidth()/2f,y-getHeight()/2f);}
+ double angle(float x,float y){return Math.atan2(y-getHeight()/2f,x-getWidth()/2f);}
+ void lockScroll(boolean lock){rotating=lock;android.view.ViewParent parent=getParent();if(parent!=null)parent.requestDisallowInterceptTouchEvent(lock);}
+ void cancelGesture(){dragging=false;pointer=-1;v=original;accum=original;lockScroll(false);invalidate();}
+ @Override protected void onDetachedFromWindow(){if(dragging)cancelGesture();super.onDetachedFromWindow();}
+ @Override public boolean onTouchEvent(MotionEvent e){
+ int action=e.getActionMasked();
+ if(action==MotionEvent.ACTION_DOWN){
+ if(!enabled||busy)return false;
+ float d=distance(e.getX(),e.getY()),r=radius();
+ if(d<r*.48f||d>r+dp(16))return false;
+ pointer=e.getPointerId(0);dragging=true;moved=false;angleValid=true;accum=original;v=original;lastAngle=angle(e.getX(),e.getY());lockScroll(true);invalidate();return true;
+ }
+ if(!dragging)return false;
+ if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_POINTER_UP){cancelGesture();return true;}
+ if(action==MotionEvent.ACTION_MOVE){
+ int k=e.findPointerIndex(pointer);if(k<0){cancelGesture();return true;}
+ float x=e.getX(k),y=e.getY(k);float d=distance(x,y);
+ if(d<radius()*.35f){angleValid=false;return true;}
+ double a=angle(x,y);if(!angleValid){lastAngle=a;angleValid=true;return true;}
+ double diff=a-lastAngle;while(diff>Math.PI)diff-=2*Math.PI;while(diff< -Math.PI)diff+=2*Math.PI;lastAngle=a;
+ if(Math.abs(diff)>Math.PI/2)return true;
+ float low=Math.min(-60f,original),high=Math.max(original,Math.min(-40f,original+0.5f));
+ accum=Math.max(low,Math.min(high,accum+(float)(diff*45/Math.toRadians(280))));
+ v=accum;moved=true;invalidate();return true;
+ }
+ if(action==MotionEvent.ACTION_UP){
+ int start=Math.round(original*256),target=Math.round(v*2)*128;
+ boolean apply=moved&&Math.abs(v-original)>=0.25f&&target!=start;
+ cancelGesture();
+ if(apply)requestVolume(start,target);else performClick();
+ return true;
+ }
+ return true;
+ }
  @Override public boolean performClick(){super.performClick();return true;}
- protected void onDraw(Canvas c){super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)*.79f;float fraction=Math.max(0,Math.min(1,(v+60)/Math.max(1,ceiling+60)));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));for(int i=0;i<=56;i++){double a=Math.toRadians(140+i*5);p.setColor(i/56f<=fraction?GOLD:0xff394657);float len=dp(i%4==0?10:5);c.drawLine(x+(float)Math.cos(a)*r,y+(float)Math.sin(a)*r,x+(float)Math.cos(a)*(r+len),y+(float)Math.sin(a)*(r+len),p);}p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(x,y,r,new int[]{0xff344456,0xff141e2b},null,Shader.TileMode.CLAMP));c.drawCircle(x,y,r-dp(9),p);p.setShader(null);double a=Math.toRadians(140+280*fraction);p.setColor(GOLD);c.drawCircle(x+(float)Math.cos(a)*(r-dp(20)),y+(float)Math.sin(a)*(r-dp(20)),dp(4),p);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(37));c.drawText(String.format(Locale.ROOT,"%.1f",v),x,y+dp(8),p);p.setColor(GRAY);p.setTextSize(dp(13));c.drawText(dragging?"dB  /  예정값":"dB  /  ANALOG",x,y+dp(32),p);}
+ protected void onDraw(Canvas c){super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)*.79f;float fraction=Math.max(0,Math.min(1,(v+60)/Math.max(1,ceiling+60)));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));for(int i=0;i<=56;i++){double a=Math.toRadians(140+i*5);p.setColor(i/56f<=fraction?GOLD:0xff394657);float len=dp(i%4==0?10:5);c.drawLine(x+(float)Math.cos(a)*r,y+(float)Math.sin(a)*r,x+(float)Math.cos(a)*(r+len),y+(float)Math.sin(a)*(r+len),p);}p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(x,y,r,new int[]{0xff344456,0xff141e2b},null,Shader.TileMode.CLAMP));c.drawCircle(x,y,r-dp(9),p);p.setShader(null);double a=Math.toRadians(140+280*fraction);p.setColor(GOLD);c.drawCircle(x+(float)Math.cos(a)*(r-dp(20)),y+(float)Math.sin(a)*(r-dp(20)),dp(4),p);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(37));c.drawText(String.format(Locale.ROOT,"%.1f",v),x,y+dp(8),p);p.setColor(GRAY);p.setTextSize(dp(13));c.drawText(dragging?"dB  /  예정값":"dB  /  기기 조회값",x,y+dp(32),p);}
  }
  class EqGraph extends View{final byte[] e;Paint p=new Paint(3);EqGraph(Context c,byte[] e){super(c);this.e=e;}protected void onDraw(Canvas c){float w=getWidth(),h=getHeight(),left=dp(12),step=(w-2*left)/9,mid=h*.43f,scale=h*.032f;p.setColor(0xff384859);p.setStrokeWidth(dp(1));for(int i=-12;i<=12;i+=6)c.drawLine(left,mid-i*scale,w-left,mid-i*scale,p);Path path=new Path();for(int i=0;i<10;i++){float x=left+step*i,y=mid-e[i+3]/10f*scale;if(i==0)path.moveTo(x,y);else path.lineTo(x,y);}p.setColor(GOLD);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));c.drawPath(path,p);p.setStyle(Paint.Style.FILL);p.setTextSize(dp(9));p.setTextAlign(Paint.Align.CENTER);for(int i=0;i<10;i++){float x=left+step*i;c.drawCircle(x,mid-e[i+3]/10f*scale,dp(3),p);c.drawText(bands[i],x,h-dp(5),p);}}}
 }
