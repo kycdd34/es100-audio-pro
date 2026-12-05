@@ -25,7 +25,7 @@ public class MainActivity extends Activity {
  final float[] frequencies={31.5f,63,125,250,500,1000,2000,4000,8000,16000};
  final String[] bandNames={"31.5","63","125","250","500","1k","2k","4k","8k","16k"};
  final int[] eqDraft=new int[10]; final SeekBar[] eqBars=new SeekBar[10];
- TextView eqStatus,eqHeadroom; DynamicsProcessing effect; boolean eqApplied=false,eqEditing=false; 
+ TextView eqStatus,eqHeadroom; DynamicsProcessing effect; boolean eqApplied=false,eqEnabledByUs=false; 
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  TextView txt(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(4),0,dp(4));return t;}
  GradientDrawable bg(int c){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(18));return d;}
@@ -113,14 +113,14 @@ public class MainActivity extends Activity {
  float headroom(){int max=0;for(int n:eqDraft)max=Math.max(max,n);return -max/4f-3f;}
  void updateEqHeadroom(){if(eqHeadroom!=null)eqHeadroom.setText(String.format(Locale.ROOT,"자동 프리앰프 %+.2f dB · 최대 대역 상승량 + 3 dB 여유 감쇄",headroom()));}
  void stopEq(String message){
-  DynamicsProcessing old=effect;effect=null;eqApplied=false;
-  if(old!=null){try{if(old.hasControl())old.setEnabled(false);}catch(Exception ignored){}try{old.release();}catch(Exception ignored){}}
+  DynamicsProcessing old=effect;effect=null;eqApplied=false;boolean owned=eqEnabledByUs;eqEnabledByUs=false;
+  if(old!=null){try{if(owned&&old.hasControl())old.setEnabled(false);}catch(Exception ignored){}try{old.release();}catch(Exception ignored){}}
   if(eqStatus!=null)eqStatus.setText(message);
  }
  void applyEq(){
   if(!btdRoute()){eqStatus.setText("적용 불가 · BTD700 USB 출력 경로 확인 필요");return;}
-  if(effect!=null){stopEq("기존 EQ 해제 · 다시 적용하려면 재생을 일시 중지하세요.");return;}
   if(audio.isMusicActive()){eqStatus.setText("음악을 잠시 멈춘 상태에서 EQ를 적용한 후 낮은 음량으로 재생하세요.");return;}
+  if(effect!=null)stopEq("EQ 재설정 중");
   try{
    DynamicsProcessing.Config.Builder builder=new DynamicsProcessing.Config.Builder(DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,2,true,10,false,0,false,0,false);
    effect=new DynamicsProcessing(0,0,builder.build());
@@ -128,7 +128,8 @@ public class MainActivity extends Activity {
    effect.setInputGainAllChannelsTo(headroom());
    for(int i=0;i<10;i++)effect.setPreEqBandAllChannelsTo(i,new DynamicsProcessing.EqBand(true,frequencies[i],eqDraft[i]/4f));
    if(!btdRoute())throw new IllegalStateException("출력 경로 변경");
-   if(effect.setEnabled(true)!=AudioEffect.SUCCESS||!effect.getEnabled()||!effect.hasControl())throw new IllegalStateException("효과 활성화 실패");
+   if(effect.setEnabled(true)!=AudioEffect.SUCCESS)throw new IllegalStateException("효과 활성화 실패");
+   eqEnabledByUs=true;if(!effect.getEnabled()||!effect.hasControl())throw new IllegalStateException("효과 상태 확인 실패");
    for(int ch=0;ch<effect.getChannelCount();ch++){
     if(Math.abs(effect.getInputGainByChannelIndex(ch)-headroom())>0.15f)throw new IllegalStateException("프리앰프 확인 실패");
     for(int i=0;i<10;i++){DynamicsProcessing.EqBand band=effect.getPreEqBandByChannelIndex(ch,i);if(Math.abs(band.getGain()-eqDraft[i]/4f)>0.15f)throw new IllegalStateException("EQ 설정 확인 실패");}
