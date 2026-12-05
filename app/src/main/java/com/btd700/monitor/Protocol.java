@@ -12,18 +12,20 @@ final class Protocol {
  }
  static boolean vendorHid(byte[] d,int n){
   // Parse HID short items; look for the documented vendor usage page and report ID.
-  boolean page=false,id=false;int i=0;
+  boolean page=false,id=false,input=false,output=false;int i=0,usagePage=0,reportId=0,sizeBits=0,count=0;
   while(i<n){int prefix=u(d[i++]);if(prefix==0xfe){if(i+2>n)return false;int size=u(d[i]);i+=2;if(i+size>n)return false;i+=size;continue;}
    int size=prefix&3;if(size==3)size=4;if(i+size>n)return false;
    int value=0;for(int j=0;j<size;j++)value|=u(d[i+j])<<(8*j);
    int type=prefix&0xfc;
-   if(type==0x04&&value==0xffa2)page=true;
-   if(type==0x84&&value==REPORT)id=true;
+   if(type==0x04){usagePage=value;if(value==0xffa2)page=true;}
+   if(type==0x84){reportId=value;if(value==REPORT&&usagePage==0xffa2)id=true;}
+   if(type==0x74)sizeBits=value;if(type==0x94)count=value;
+   if(usagePage==0xffa2&&reportId==REPORT&&sizeBits==8&&count==63){if(type==0x80)input=true;if(type==0x90)output=true;}
    i+=size;
-  }return page&&id;
+  }return page&&id&&input&&output;
  }
- // Exact observed BTD700 topology; requires interrupt IN and OUT of at least 64 bytes.
- static boolean candidate(int id,int cls,int alt,int count,int in,int out){return id==1&&cls==3&&alt==0&&count==2&&in>=64&&out>=64;}
+ // Control IF 0: interrupt IN, output via SET_REPORT.
+ static boolean candidate(int id,int cls,int alt,int count,int in,int out){return id==0&&cls==3&&alt==0&&count==1&&in>=64&&out==0;}
  static int reportLength(byte[] d,int id,int alt){
  if(d==null)return -1;boolean match=false;
  for(int i=0;i+2<=d.length;){int len=u(d[i]),type=u(d[i+1]);if(len<2||i+len>d.length)return -1;
@@ -40,15 +42,19 @@ final class Protocol {
  static String state(int n){return n==1?"연결 안 됨":n==2?"연결됨 · 대기":n==3?"음악 스트리밍":n==4?"음성 통화":"미확인";}
  static String transport(int n){return n==0?"연결 안 됨":n==1?"Bluetooth Classic":n==2?"LE Audio":n==3?"Multipoint":"미확인";}
  static String mode(int n){return n==0?"고음질":n==1?"게임":n==2?"방송":"미확인";}
+ static byte[] hex(String s){byte[] b=new byte[s.length()/2];for(int i=0;i<b.length;i++)b[i]=(byte)Integer.parseInt(s.substring(i*2,i*2+2),16);return b;}
  static void check(boolean b){if(!b)throw new AssertionError("Protocol fixture");}
  public static void main(String[] args){
  byte[] a=request(5);check(a.length==64&&u(a[0])==0x34&&u(a[1])==0xfe&&u(a[2])==5&&a[3]==0);
  try{request(4);throw new AssertionError("Write accepted");}catch(IllegalArgumentException expected){}
  byte[] r={0x34,(byte)0xff,5,2,4,0};check(mask(payload(r,6,5,2))==4);check(codec(4).equals("aptX Adaptive"));check(codec(8).equals("aptX Lossless"));check(codec(32).equals("LC3"));check(!codec(12).equals("aptX Adaptive"));check(payload(r,5,5,2)==null);check(payload(r,6,6,2)==null);r[1]=(byte)0xfc;check(payload(r,6,5,2)==null);
- byte[] d={6,(byte)0xa2,(byte)0xff,9,1,(byte)0xa1,1,(byte)0x85,0x34,(byte)0xc0};check(vendorHid(d,d.length));check(!vendorHid(d,4));check(bits(2).equals("24 bit")&&rate(3).equals("96 kHz"));
- check(candidate(1,3,0,2,64,64));check(!candidate(0,3,0,1,64,0));check(!candidate(3,1,0,2,64,64));check(!candidate(1,3,0,2,32,64));
+ byte[] d=hex("06a2ff0901a10185347508953f09028102953f09019102c0");check(vendorHid(d,d.length));check(!vendorHid(d,4));check(bits(2).equals("24 bit")&&rate(3).equals("96 kHz"));
+ check(candidate(0,3,0,1,64,0));check(!candidate(1,3,0,2,64,64));check(!candidate(3,1,0,2,64,64));check(!candidate(0,3,0,1,32,0));
  byte[] config={9,4,1,0,2,3,0,0,0,9,0x21,0x11,1,0,1,0x22,0x34,0};
  check(reportLength(config,1,0)==52);check(reportLength(config,0,0)==-1);
- System.out.println("BTD700 HID selection and read-only protocol fixtures passed");
+ byte[] control=hex("050c0901a10185011500250109cd09b509b609b77501950481021500250109b009b109b309b47501950481221500250109e909ea75019502810209e2750195018106750195058101c006a1ff0901a10185030901150026ff007508953f910009027508950f8100c006a2ff0901a10185340901150026ff007508953f910009027508953f8100c00699ff0901a101859a150026ff007508953f0903b102859b15002501750195010904810695078101c0050b0905a1011500250175018502092f95018106092009219502812205090907090195018102950c81010508850909099501912295079101852009209501912295079101851709179501912295079101851809189501912295079101c0");
+ byte[] upgrade=hex("0600ff0901a101150026ff0075080902963e0085019102090296fe008505910209029510850281020902960c00850681020902953e8503b1020902953e8504b102c00903a101090296be0185079102090296be01850881020902950b85098102c00903a101090295ff8520b102c0");
+ check(vendorHid(control,control.length));check(!vendorHid(upgrade,upgrade.length));check(upgrade.length==110);
+ System.out.println("BTD700 captured HID descriptor and read-only protocol fixtures passed");
  }
 }

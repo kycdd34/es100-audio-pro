@@ -33,12 +33,12 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);usb=getSystemService(UsbManager.class);audio=getSystemService(AudioManager.class);
  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BG);setContentView(root);
  root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(16)+x.left,dp(8)+x.top,dp(10)+x.right,dp(8)+x.bottom);return i;});root.requestApplyInsets();
- root.addView(txt("WIRELESS AUDIO  /  LIVE MONITOR",11,GOLD));title=txt("BTD700 Monitor 1.1",27,WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title);
+ root.addView(txt("WIRELESS AUDIO  /  LIVE MONITOR",11,GOLD));title=txt("BTD700 Monitor 1.2",27,WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title);
  status=txt("USB 연결 확인 중",14,GREEN);root.addView(status);
  ScrollView sc=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(1);sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
  LinearLayout c=card("ACTIVE BLUETOOTH CODEC");codec=txt("미확인",32,GOLD);codec.setTypeface(Typeface.DEFAULT,Typeface.BOLD);c.addView(codec);sub=txt("BTD700에서 직접 조회합니다.",13,GRAY);c.addView(sub);
  c=card("SIGNAL PATH");route=line(c,"휴대폰 → USB");connection=line(c,"동글 → 이어폰");transport=line(c,"블루투스 방식");quality=line(c,"동글 보고 음질");mode=line(c,"송신 모드");firmware=line(c,"펌웨어");updated=line(c,"최근 조회");
- c=card("USB ACCESS");allow=button(c,"BTD700 USB 권한 허용",()->scan(true));refresh=button(c,"지금 다시 조회",()->scan(false));c.addView(txt("3초마다 자동 조회 · 설정/볼륨/페어링 변경 없음",12,GRAY));
+ c=card("USB ACCESS");allow=button(c,"BTD700 USB 권한 허용",()->scan(true));refresh=button(c,"지금 다시 조회",()->scan(false));c.addView(txt("3초마다 자동 조회 · 설정/볼륨/페어링 변경 없음. HID 접근 중 미디어 버튼이 일시 제한될 수 있습니다.",12,GRAY));
  c=card("DIAGNOSTICS");raw=txt("USB 응답 대기",12,GRAY);raw.setTextIsSelectable(true);c.addView(raw);
  button(c,"진단 정보 복사",()->{ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);clip.setPrimaryClip(ClipData.newPlainText("BTD700 diagnostic",diagnostic));Toast.makeText(this,"복사됨",Toast.LENGTH_SHORT).show();});
  c.addView(txt("코덱은 동글 응답 기준이며 XZ10 기기명이나 실제 비트레이트·무손실 전송 여부는 별도로 검증되지 않습니다. 조회 실패 시 추측하지 않습니다.",12,GRAY));
@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
  c=usb.openDevice(d);if(c==null)throw new Exception("USB 장치를 열 수 없음");
  UsbEndpoint in=null,out=null;
  // Restrict all claims to the exact BTD700 VID/PID and the observed vendor interface.
- // Never claim audio interfaces or the single-endpoint media-key HID.
+ // IF 0 is control HID, including consumer controls. Never claim IF 1 or audio interfaces.
  if(d.getVendorId()!=Protocol.VID||d.getProductId()!=Protocol.PID)throw new Exception("BTD700 ID 불일치");
  int candidates=0;
  for(int k=0;k<d.getInterfaceCount();k++){
@@ -86,14 +86,14 @@ public class MainActivity extends Activity {
  byte[] desc=new byte[length];
  int n=c.controlTransfer(0x81,6,0x2200,f.getId(),desc,desc.length,700);
  r.log.append("  report descriptor requested=").append(length).append(" received=").append(n).append("\n");
- if(n>0&&!Protocol.vendorHid(desc,n)){
+ if(n<=0||!Protocol.vendorHid(desc,n)){if(n>0){r.log.append("  descriptor HEX: ");for(int z=0;z<n;z++)r.log.append(String.format(Locale.ROOT,"%02X",Protocol.u(desc[z])));r.log.append("\n");}
  r.log.append("  report signature mismatch; reject interface\n");
  c.releaseInterface(f);claimed=null;in=null;out=null;continue;
  }
- r.log.append(n>0?"  vendor descriptor verified\n":"  descriptor unavailable; require matching BTD700 GET reply\n");
+ r.log.append("  control report 0x34 verified\n");
  break;
  }
- if(claimed==null)throw new Exception(candidates==0?"BTD700 전용 HID 구조 불일치":"BTD700 HID 인터페이스 권한 확보 실패");
+ if(claimed==null)throw new Exception(candidates==0?"IF 0 제어 구조 불일치":"IF 0 접근 또는 리포트 검증 실패");
  r.log.append("HID IF ").append(claimed.getId()).append("\n");
  byte[] p=query(c,claimed,in,out,6,1,r);
  if(p==null||Protocol.u(p[0])>4)throw new Exception("HID 접근 완료 · BTD700 상태 응답 없음");
@@ -132,7 +132,9 @@ public class MainActivity extends Activity {
  byte[] query(UsbDeviceConnection c,UsbInterface f,UsbEndpoint in,UsbEndpoint out,int cmd,int min,Result r)throws Exception{
  byte[] q=Protocol.request(cmd);
  int sent;
- try{sent=interrupt(c,out,q,800);}catch(Exception e){r.log.append(String.format(Locale.ROOT,"GET %02X OUT: %s\n",cmd,e.getClass().getSimpleName()));throw e;}
+ // Control interface has no OUT endpoint; HID output report uses SET_REPORT on EP0.
+ sent=c.controlTransfer(0x21,9,0x0234,f.getId(),q,q.length,900);
+ r.log.append("SET_REPORT IF ").append(f.getId()).append(" ");
  r.log.append(String.format(Locale.ROOT,"GET %02X send=%d ",cmd,sent));
  if(sent!=q.length){r.log.append("send failed\n");throw new java.io.IOException("HID 명령 전송 실패");}
  long until=SystemClock.elapsedRealtime()+1200;byte[] buf=new byte[64];
