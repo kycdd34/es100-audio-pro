@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);usb=getSystemService(UsbManager.class);audio=getSystemService(AudioManager.class);
  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BG);setContentView(root);
  root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(16)+x.left,dp(8)+x.top,dp(10)+x.right,dp(8)+x.bottom);return i;});root.requestApplyInsets();
- root.addView(txt("WIRELESS AUDIO  /  LIVE MONITOR",11,GOLD));title=txt("BTD700 Monitor 1.2",27,WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title);
+ root.addView(txt("WIRELESS AUDIO  /  LIVE MONITOR",11,GOLD));title=txt("BTD700 Monitor 1.3",27,WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title);
  status=txt("USB 연결 확인 중",14,GREEN);root.addView(status);
  ScrollView sc=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(1);sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
  LinearLayout c=card("ACTIVE BLUETOOTH CODEC");codec=txt("미확인",32,GOLD);codec.setTypeface(Typeface.DEFAULT,Typeface.BOLD);c.addView(codec);sub=txt("BTD700에서 직접 조회합니다.",13,GRAY);c.addView(sub);
@@ -57,7 +57,7 @@ public class MainActivity extends Activity {
  allow.setEnabled(false);if(working)return;working=true;refresh.setEnabled(false);status.setText("BTD700 조회 중");final int g=generation;
  io.execute(()->{Result result=read(d);ui.post(()->{working=false;refresh.setEnabled(true);if(g!=generation||!foreground)return;show(result);});});
  }
- static class Result{StringBuilder log=new StringBuilder();String error;int state=-1,codec=-1,transport=-1,mode=-1,rate=-1,bits=-1,le=-1;String fw="미확인";}
+ static class Result{StringBuilder log=new StringBuilder();String error;boolean coherent=false;int state=-1,codec=-1,transport=-1,mode=-1,rate=-1,bits=-1,le=-1;String fw="미확인";}
  Result read(UsbDevice d){Result r=new Result();r.log.append("USB VID:PID 3542:3001\n");UsbDeviceConnection c=null;UsbInterface claimed=null;try{
  c=usb.openDevice(d);if(c==null)throw new Exception("USB 장치를 열 수 없음");
  UsbEndpoint in=null,out=null;
@@ -98,12 +98,12 @@ public class MainActivity extends Activity {
  byte[] p=query(c,claimed,in,out,6,1,r);
  if(p==null||Protocol.u(p[0])>4)throw new Exception("HID 접근 완료 · BTD700 상태 응답 없음");
  r.state=Protocol.u(p[0]);
- p=query(c,claimed,in,out,5,2,r);r.codec=Protocol.mask(p);
- p=query(c,claimed,in,out,1,2,r);if(p!=null){r.mode=Protocol.u(p[0]);r.transport=Protocol.u(p[1]);}
+ p=query(c,claimed,in,out,5,1,r);r.codec=Protocol.mask(p);
  p=query(c,claimed,in,out,8,2,r);if(p!=null){r.bits=Protocol.u(p[0]);r.rate=Protocol.u(p[1]);}
+ p=query(c,claimed,in,out,1,2,r);if(p!=null){r.mode=Protocol.u(p[0]);r.transport=Protocol.u(p[1]);}
  if(r.transport==2){p=query(c,claimed,in,out,7,1,r);if(p!=null)r.le=Protocol.u(p[0]);}
- p=query(c,claimed,in,out,0x12,4,r);if(p!=null)r.fw=Protocol.u(p[0])+"."+Protocol.u(p[1])+"."+(Protocol.u(p[2])|(Protocol.u(p[3])<<8));
- p=query(c,claimed,in,out,6,1,r);if(p==null||Protocol.u(p[0])!=r.state){r.state=-1;r.codec=-1;r.log.append("State changed during scan; wait for next scan\n");}
+ p=query(c,claimed,in,out,0x12,3,r);r.fw=Protocol.firmware(p);
+ p=query(c,claimed,in,out,6,1,r);if(Protocol.u(p[0])!=r.state){r.state=-1;r.codec=-1;r.log.append("State changed during scan; wait for next scan\n");}else r.coherent=true;
  if(r.codec<0)r.error="코덱 응답 미확인";
  }catch(Exception e){r.error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();r.log.append(r.error);}
  finally{if(c!=null){if(claimed!=null)c.releaseInterface(claimed);c.close();}}return r;}
@@ -137,21 +137,22 @@ public class MainActivity extends Activity {
  r.log.append("SET_REPORT IF ").append(f.getId()).append(" ");
  r.log.append(String.format(Locale.ROOT,"GET %02X send=%d ",cmd,sent));
  if(sent!=q.length){r.log.append("send failed\n");throw new java.io.IOException("HID 명령 전송 실패");}
- long until=SystemClock.elapsedRealtime()+1200;byte[] buf=new byte[64];
+ long until=SystemClock.elapsedRealtime()+2500;byte[] buf=new byte[64];int empty=0;
  while(SystemClock.elapsedRealtime()<until){
  int n;
- try{n=interrupt(c,in,buf,Math.max(1,(int)(until-SystemClock.elapsedRealtime())));}catch(TimeoutException e){r.log.append("IN timeout\n");return null;}
- if(n<=0)break;
+ try{n=interrupt(c,in,buf,Math.max(1,(int)(until-SystemClock.elapsedRealtime())));}catch(TimeoutException e){r.log.append("IN timeout\n");throw new java.io.IOException("GET "+String.format(Locale.ROOT,"%02X",cmd)+" 응답 시간 초과",e);}
+ if(n<0)throw new java.io.IOException("HID 입력 요청 실패");
+ if(n==0){empty++;Thread.sleep(8);continue;}
  byte[] p=Protocol.payload(buf,n,cmd,min);
- if(p!=null){for(byte x:p)r.log.append(String.format(Locale.ROOT,"%02X ",Protocol.u(x)));r.log.append("\n");return p;}
+ if(p!=null){for(byte x:p)r.log.append(String.format(Locale.ROOT,"%02X ",Protocol.u(x)));r.log.append(" [payload=").append(p.length).append(", empty=").append(empty).append("]\n");return p;}
  r.log.append("ignored packet ");for(int x=0;x<Math.min(n,8);x++)r.log.append(String.format(Locale.ROOT,"%02X ",Protocol.u(buf[x])));r.log.append("\n");
  }
- r.log.append("no valid reply\n");return null;
+ r.log.append("no valid reply; empty completions=").append(empty).append("\n");throw new java.io.IOException("GET "+String.format(Locale.ROOT,"%02X",cmd)+" 응답 불일치/시간 초과");
  }
  void show(Result r){boolean music=r.state==3||(r.transport==2&&r.le==3&&r.state>=2);
  status.setText(r.error==null?"● BTD700 직접 조회 완료":"● "+r.error);
  codec.setText(music?Protocol.codec(r.codec):r.state==2?"재생 대기":r.state==4?"음성 통화":r.state==1?"연결 안 됨":"미확인");
- sub.setText(music?"동글의 현재 코덱 보고값 · 실제 비트레이트 별도":r.state==2?"동글 보고: "+Protocol.codec(r.codec)+" · 음악 재생 시 확인":"실시간 음악 코덱 확인 불가");
+ sub.setText(music?(r.coherent?"동글의 현재 코덱 보고값 · 실제 비트레이트 별도":"부분 조회 · 마지막 연결 상태 재확인 전"):r.state==2?"동글 보고: "+Protocol.codec(r.codec)+" · 음악 재생 시 확인":"실시간 음악 코덱 확인 불가");
  connection.setText(Protocol.state(r.state));transport.setText(Protocol.transport(r.transport));quality.setText(music?Protocol.rate(r.rate)+" / "+Protocol.bits(r.bits):"재생 중 확인");mode.setText(Protocol.mode(r.mode));firmware.setText(r.fw);updated.setText(new java.text.SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(new Date()));route.setText(audioRoute());
  diagnostic=r.log.toString();raw.setText(diagnostic);
  }

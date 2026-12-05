@@ -34,7 +34,8 @@ final class Protocol {
  i+=len;
  }return -1;
  }
- static int mask(byte[] p){return p==null||p.length<2?-1:u(p[0])|(u(p[1])<<8);}
+ static int mask(byte[] p){return p==null||p.length<1||p.length>2?-1:u(p[0])|(p.length==2?u(p[1])<<8:0);}
+ static String firmware(byte[] p){if(p==null||p.length<3||p.length>4)return "미확인";return u(p[0])+"."+u(p[1])+"."+(u(p[2])|(p.length==4?u(p[3])<<8:0));}
  static String codec(int m){if(m<0)return "조회 실패";if(m==0)return "보고된 코덱 없음";if(Integer.bitCount(m)!=1)return "복수 코덱 비트: "+String.format("0x%04X",m);
   String[] a={"SBC","aptX Classic","aptX Adaptive","aptX Lossless","aptX Lite","LC3"};int i=Integer.numberOfTrailingZeros(m);return i<a.length?a[i]:"알 수 없음: "+String.format("0x%04X",m);}
  static String rate(int n){return n==1?"44.1 kHz":n==2?"48 kHz":n==3?"96 kHz":"미확인";}
@@ -55,6 +56,19 @@ final class Protocol {
  byte[] control=hex("050c0901a10185011500250109cd09b509b609b77501950481021500250109b009b109b309b47501950481221500250109e909ea75019502810209e2750195018106750195058101c006a1ff0901a10185030901150026ff007508953f910009027508950f8100c006a2ff0901a10185340901150026ff007508953f910009027508953f8100c00699ff0901a101859a150026ff007508953f0903b102859b15002501750195010904810695078101c0050b0905a1011500250175018502092f95018106092009219502812205090907090195018102950c81010508850909099501912295079101852009209501912295079101851709179501912295079101851809189501912295079101c0");
  byte[] upgrade=hex("0600ff0901a101150026ff0075080902963e0085019102090296fe008505910209029510850281020902960c00850681020902953e8503b1020902953e8504b102c00903a101090296be0185079102090296be01850881020902950b85098102c00903a101090295ff8520b102c0");
  check(vendorHid(control,control.length));check(!vendorHid(upgrade,upgrade.length));check(upgrade.length==110);
- System.out.println("BTD700 captured HID descriptor and read-only protocol fixtures passed");
+ // Actual Galaxy S25 Ultra / BTD700 3.11.0 log supplied by the user.
+ byte[] actualCodec=hex("34ff050104000000");
+ byte[] actualMode=hex("34ff010300030100");
+ byte[] actualQuality=hex("34ff080202020000");
+ byte[] actualFw=hex("34ff1203030b0000");
+ check(codec(mask(payload(actualCodec,actualCodec.length,5,1))).equals("aptX Adaptive"));
+ check(payload(actualCodec,actualCodec.length,5,2)==null);
+ check(payload(actualCodec,actualCodec.length,1,2)==null);
+ check(mask(new byte[]{4,0})==4&&mask(new byte[]{4})==4&&mask(new byte[0])==-1);
+ byte[] m=payload(actualMode,actualMode.length,1,2);check(mode(u(m[0])).equals("고음질")&&u(m[1])==3);
+ byte[] q=payload(actualQuality,actualQuality.length,8,2);check(rate(u(q[1])).equals("48 kHz")&&bits(u(q[0])).equals("24 bit"));
+ check(firmware(payload(actualFw,actualFw.length,0x12,3)).equals("3.11.0"));check(firmware(new byte[]{3,11,0,0}).equals("3.11.0"));
+ check(firmware(new byte[]{3,11}).equals("미확인"));
+ System.out.println("BTD700 HID and actual user packet fixtures passed");
  }
 }
