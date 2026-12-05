@@ -1,4 +1,4 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'com.btd700.monitor'; compileSdk 35
- defaultConfig { applicationId 'com.btd700.monitor'; minSdk 31; targetSdk 35; versionCode 1; versionName '1.0' }
+ defaultConfig { applicationId 'com.btd700.monitor'; minSdk 31; targetSdk 35; versionCode 2; versionName '1.1' }
 }
