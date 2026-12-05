@@ -25,7 +25,8 @@ public class MainActivity extends Activity {
  final float[] frequencies={31.5f,63,125,250,500,1000,2000,4000,8000,16000};
  final String[] bandNames={"31.5","63","125","250","500","1k","2k","4k","8k","16k"};
  final int[] eqDraft=new int[10]; final SeekBar[] eqBars=new SeekBar[10];
- TextView eqStatus,eqHeadroom; DynamicsProcessing effect; boolean eqApplied=false,eqEnabledByUs=false; 
+ TextView eqStatus,eqHeadroom; DynamicsProcessing effect; boolean eqApplied=false,eqEnabledByUs=false;
+ final TreeMap<Integer,String> sessions=new TreeMap<>(); int selectedSession=-1,attachedSession=-1,preamp=-12; TextView sessionStatus; String eqDiagnostic=""; EqCurve graph; SeekBar preampBar; 
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  TextView txt(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(4),0,dp(4));return t;}
  GradientDrawable bg(int c){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(18));return d;}
@@ -39,7 +40,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);usb=getSystemService(UsbManager.class);audio=getSystemService(AudioManager.class);
  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BG);setContentView(root);
  root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(16)+x.left,dp(8)+x.top,dp(10)+x.right,dp(8)+x.bottom);return i;});root.requestApplyInsets();
- root.addView(txt("WIRELESS AUDIO  /  LIVE MONITOR",11,GOLD));title=txt("BTD700 Monitor 1.4",27,WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title);
+ root.addView(txt("WIRELESS AUDIO  /  LIVE MONITOR",11,GOLD));title=txt("BTD700 Monitor 1.5",27,WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title);
  status=txt("USB 연결 확인 중",14,GREEN);root.addView(status);
  ScrollView sc=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(1);sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
  LinearLayout c=card("ACTIVE BLUETOOTH CODEC");codec=txt("미확인",32,GOLD);codec.setTypeface(Typeface.DEFAULT,Typeface.BOLD);c.addView(codec);sub=txt("BTD700에서 직접 조회합니다.",13,GRAY);c.addView(sub);
@@ -48,14 +49,16 @@ public class MainActivity extends Activity {
  addEq();
  c=card("XZ10 / FULL-POWER");c.addView(txt("XZ10 자체 출력 모드 · 앱 직접 제어 규격 미확인",13,GRAY));button(c,"파워풀 모드 사용 안내",()->new AlertDialog.Builder(this).setTitle("XZ10 Full-Power").setMessage("XZ10의 자체 모드는 BTD700의 고음질/게임 모드와 별개입니다. 현재 공개 자료에서는 앱으로 전환할 수 있는 XZ10 명령과 상태 조회 규격이 확인되지 않았습니다. 제품 설명서의 본체 버튼 조작으로 변경해 주세요. 음량을 충분히 낮춘 후 사용하세요.").setPositiveButton("확인",null).show());
  c=card("DIAGNOSTICS");raw=txt("USB 응답 대기",12,GRAY);raw.setTextIsSelectable(true);c.addView(raw);
- button(c,"진단 정보 복사",()->{ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);clip.setPrimaryClip(ClipData.newPlainText("BTD700 diagnostic",diagnostic));Toast.makeText(this,"복사됨",Toast.LENGTH_SHORT).show();});
+ button(c,"진단 정보 복사",()->{ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);clip.setPrimaryClip(ClipData.newPlainText("BTD700 diagnostic",diagnostic+"\nEQ: "+eqDiagnostic));Toast.makeText(this,"복사됨",Toast.LENGTH_SHORT).show();});
  c.addView(txt("코덱은 동글 응답 기준이며 XZ10 기기명이나 실제 비트레이트·무손실 전송 여부는 별도로 검증되지 않습니다. 조회 실패 시 추측하지 않습니다.",12,GRAY));
  audio.registerAudioDeviceCallback(eqRouteCallback,ui);
+ IntentFilter ef=new IntentFilter(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);ef.addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);if(Build.VERSION.SDK_INT>=33)registerReceiver(sessionReceiver,ef,Context.RECEIVER_EXPORTED);else registerReceiver(sessionReceiver,ef);
+ acceptPanel(getIntent());
  IntentFilter f=new IntentFilter(PERMISSION);f.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);f.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,f,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,f);
  }
  @Override protected void onResume(){super.onResume();foreground=true;ui.removeCallbacks(tick);ui.post(tick);}
  @Override protected void onPause(){foreground=false;ui.removeCallbacks(tick);super.onPause();}
- @Override protected void onDestroy(){generation++;unregisterReceiver(receiver);audio.unregisterAudioDeviceCallback(eqRouteCallback);stopEq("EQ 해제");io.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){generation++;unregisterReceiver(receiver);unregisterReceiver(sessionReceiver);audio.unregisterAudioDeviceCallback(eqRouteCallback);stopEq("EQ 해제");io.shutdownNow();super.onDestroy();}
  UsbDevice find(){for(UsbDevice d:usb.getDeviceList().values())if(d.getVendorId()==Protocol.VID&&d.getProductId()==Protocol.PID)return d;return null;}
  void reset(String text){status.setText(text);codec.setText("미확인");sub.setText("BTD700 응답 없음");connection.setText("—");transport.setText("—");quality.setText("—");mode.setText("—");firmware.setText("—");updated.setText("—");diagnostic=text;raw.setText(text);}
  String audioRoute(){try{java.util.List<AudioDeviceInfo> list=audio.getAudioDevicesForAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build());for(AudioDeviceInfo a:list)if(a.getType()==AudioDeviceInfo.TYPE_USB_DEVICE||a.getType()==AudioDeviceInfo.TYPE_USB_HEADSET)return "USB 오디오 · "+a.getProductName();return "USB 재생 경로 미확인";}catch(Exception e){return "경로 조회 미지원";}}
@@ -89,7 +92,11 @@ public class MainActivity extends Activity {
  void addEq(){
   LinearLayout c=card("10 BAND EQ / ANDROID DSP (실험)");
   eqStatus=txt("OFF · 설정값 편집 후 적용",14,GREEN);c.addView(eqStatus);
-  c.addView(txt("BTD700 하드웨어 EQ가 아닌 휴대폰 소프트웨어 EQ입니다. 다른 앱과 USB 출력에서 실제 적용 여부는 기기별로 다릅니다. 낮은 음량에서 확인하세요.",12,GRAY));
+ sessionStatus=txt("재생 세션 탐지 대기",12,GRAY);c.addView(sessionStatus);
+ button(c,"재생 앱 선택 (여러 세션일 때)",()->chooseSession());
+ graph=new EqCurve();c.addView(graph,new LinearLayout.LayoutParams(-1,dp(145)));
+ LinearLayout pr=new LinearLayout(this);pr.setGravity(Gravity.CENTER_VERTICAL);pr.addView(txt("Preamp",12,GRAY),new LinearLayout.LayoutParams(dp(64),-2));preampBar=new SeekBar(this);preampBar.setMax(48);preampBar.setProgress(36);pr.addView(preampBar,new LinearLayout.LayoutParams(0,dp(40),1));TextView pv=txt("-3.0",12,GOLD);pr.addView(pv,new LinearLayout.LayoutParams(dp(48),-2));c.addView(pr);preampBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int n,boolean user){preamp=n-48;pv.setText(String.format(Locale.ROOT,"%+.2f",preamp/4f));updateEqHeadroom();if(graph!=null)graph.invalidate();if(user&&eqApplied)eqStatus.setText("편집 중 · 다시 적용");}public void onStartTrackingTouch(SeekBar b){b.getParent().requestDisallowInterceptTouchEvent(true);}public void onStopTrackingTouch(SeekBar b){b.getParent().requestDisallowInterceptTouchEvent(false);}});
+  c.addView(txt("ES100처럼 10개 대역과 프리앰프를 편집하고 한 번에 적용합니다. 휴대폰 재생 세션 DSP 방식이며 BTD700 하드웨어 EQ는 아닙니다. 낮은 음량에서 사용하세요.",12,GRAY));
   for(int i=0;i<10;i++){
    final int k=i;LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
    row.addView(txt(bandNames[i]+" Hz",12,GRAY),new LinearLayout.LayoutParams(dp(64),-2));
@@ -102,40 +109,90 @@ public class MainActivity extends Activity {
    });c.addView(row);
   }
   eqHeadroom=txt("",12,GRAY);c.addView(eqHeadroom);updateEqHeadroom();
-  button(c,"EQ 적용 (실험)",()->applyEq());
+  button(c,"EQ 적용 · 전체 설정 반영",()->applyEq());
+ button(c,"EQ 진단 복사",()->{ClipboardManager cb=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cb.setPrimaryClip(ClipData.newPlainText("EQ diagnostic",eqDiagnostic+"\n"+sessionStatus.getText()+"\n"+eqStatus.getText()));Toast.makeText(this,"복사됨",Toast.LENGTH_SHORT).show();});
   button(c,"EQ 끄기",()->stopEq("OFF · EQ 해제"));
-  button(c,"Flat 초기화 (편집)",()->setEqDraft(new int[10]));
+  button(c,"Flat 초기화 (편집)",()->{setEqDraft(new int[10]);preampBar.setProgress(36);});
   button(c,"보컬 / 깊은 저음 / 선명한 고음 (편집)",()->setEqDraft(new int[]{10,12,6,-4,-4,0,6,8,6,4}));
-  button(c,"내 EQ 저장",()->{StringBuilder st=new StringBuilder();for(int n:eqDraft){if(st.length()>0)st.append(",");st.append(n);}getSharedPreferences("eq",0).edit().putString("preset",st.toString()).apply();Toast.makeText(this,"EQ 편집값 저장됨",Toast.LENGTH_SHORT).show();});
-  button(c,"내 EQ 불러오기 (편집)",()->{String v=getSharedPreferences("eq",0).getString("preset","");String[] x=v.split(",");if(x.length!=10){Toast.makeText(this,"저장된 EQ 없음",Toast.LENGTH_SHORT).show();return;}try{int[] a=new int[10];for(int i=0;i<10;i++){a[i]=Integer.parseInt(x[i]);if(a[i]<-24||a[i]>24)throw new IllegalArgumentException();}setEqDraft(a);}catch(Exception e){Toast.makeText(this,"저장값 오류",Toast.LENGTH_SHORT).show();}});
+  button(c,"내 EQ 저장",()->{StringBuilder st=new StringBuilder();for(int n:eqDraft){if(st.length()>0)st.append(",");st.append(n);}getSharedPreferences("eq",0).edit().putString("preset",st.toString()).putInt("preamp",preamp).apply();Toast.makeText(this,"EQ 편집값 저장됨",Toast.LENGTH_SHORT).show();});
+  button(c,"내 EQ 불러오기 (편집)",()->{String v=getSharedPreferences("eq",0).getString("preset","");String[] x=v.split(",");if(x.length!=10){Toast.makeText(this,"저장된 EQ 없음",Toast.LENGTH_SHORT).show();return;}try{int[] a=new int[10];for(int i=0;i<10;i++){a[i]=Integer.parseInt(x[i]);if(a[i]<-24||a[i]>24)throw new IllegalArgumentException();}setEqDraft(a);preampBar.setProgress(48+Math.max(-48,Math.min(0,getSharedPreferences("eq",0).getInt("preamp",-12))));}catch(Exception e){Toast.makeText(this,"저장값 오류",Toast.LENGTH_SHORT).show();}});
  }
  void setEqDraft(int[] values){for(int i=0;i<10;i++)eqBars[i].setProgress(values[i]+24);if(eqApplied)eqStatus.setText("편집 중 · 기존 EQ 유지 · 다시 적용 필요");}
- float headroom(){int max=0;for(int n:eqDraft)max=Math.max(max,n);return -max/4f-3f;}
- void updateEqHeadroom(){if(eqHeadroom!=null)eqHeadroom.setText(String.format(Locale.ROOT,"자동 프리앰프 %+.2f dB · 최대 대역 상승량 + 3 dB 여유 감쇄",headroom()));}
+ float headroom(){int max=0;for(int n:eqDraft)max=Math.max(max,n);return Math.min(preamp/4f,-max/4f-3f);}
+ void updateEqHeadroom(){if(eqHeadroom!=null)eqHeadroom.setText(String.format(Locale.ROOT,"실제 프리앰프 %+.2f dB · 자동 헤드룸 보정",headroom()));}
  void stopEq(String message){
-  DynamicsProcessing old=effect;effect=null;eqApplied=false;boolean owned=eqEnabledByUs;eqEnabledByUs=false;
+  DynamicsProcessing old=effect;effect=null;eqApplied=false;attachedSession=-1;boolean owned=eqEnabledByUs;eqEnabledByUs=false;
   if(old!=null){try{if(owned&&old.hasControl())old.setEnabled(false);}catch(Exception ignored){}try{old.release();}catch(Exception ignored){}}
   if(eqStatus!=null)eqStatus.setText(message);
  }
+ // Only explicit positive session IDs announced by a player or supplied to the effect panel.
+ final BroadcastReceiver sessionReceiver=new BroadcastReceiver(){public void onReceive(Context c,Intent i){
+  int id=i.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION,-1);
+  if(id<=0)return;
+  if(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION.equals(i.getAction())){
+   sessions.remove(id);if(selectedSession==id)selectedSession=-1;if(attachedSession==id)stopEq("재생 세션 종료 · EQ 해제");updateSessions();return;
+  }
+  if(!AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(i.getAction()))return;
+  if(i.getIntExtra(AudioEffect.EXTRA_CONTENT_TYPE,AudioEffect.CONTENT_TYPE_MUSIC)!=AudioEffect.CONTENT_TYPE_MUSIC)return;
+  String pkg=i.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME);
+  if(pkg==null||pkg.isEmpty()||pkg.equals(getPackageName())||sessions.size()>=32)return;
+  sessions.put(id,pkg);updateSessions();
+ }};
+ void acceptPanel(Intent i){
+  if(i==null||!AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL.equals(i.getAction()))return;
+  int id=i.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION,-1);
+  if(id<=0)return;
+  String pkg=i.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME);
+  if(pkg==null||pkg.isEmpty())pkg="음악 앱 EQ 패널";
+  if(effect!=null&&attachedSession!=id){eqStatus.setText("기존 EQ를 먼저 끄세요.");return;}
+  sessions.put(id,pkg);selectedSession=id;updateSessions();
+ }
+ @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);acceptPanel(i);}
+ void updateSessions(){
+  if(selectedSession<=0&&sessions.size()==1)selectedSession=sessions.firstKey();
+  if(sessionStatus!=null)sessionStatus.setText("재생 세션 "+sessions.size()+"개 · "+(selectedSession>0&&sessions.containsKey(selectedSession)?sessions.get(selectedSession)+" #"+selectedSession:"앱 선택 필요"));
+ }
+ void chooseSession(){
+  if(sessions.isEmpty()){eqStatus.setText("재생 세션 없음 · 이 앱을 열어 둔 채 음악 앱 재시작 또는 음악 앱의 EQ 패널을 이용하세요.");return;}
+  Integer[] ids=sessions.keySet().toArray(new Integer[0]);String[] labels=new String[ids.length];for(int i=0;i<ids.length;i++)labels[i]=sessions.get(ids[i])+" #"+ids[i];
+  new AlertDialog.Builder(this).setTitle("음악 재생 앱 선택").setItems(labels,(d,i)->{if(sessions.containsKey(ids[i])){if(effect!=null&&attachedSession!=ids[i]){eqStatus.setText("기존 EQ를 먼저 끄세요.");return;}selectedSession=ids[i];updateSessions();}}).setNegativeButton("취소",null).show();
+ }
+ class EqCurve extends View{
+  final android.graphics.Paint p=new android.graphics.Paint(3);
+  EqCurve(){super(MainActivity.this);}
+  @Override protected void onDraw(android.graphics.Canvas c){super.onDraw(c);float left=dp(16),right=getWidth()-dp(16),mid=getHeight()*.46f,scale=getHeight()*.06f;float step=(right-left)/9;
+   p.setStrokeWidth(dp(1));p.setColor(0xff435264);for(int n=-6;n<=6;n+=3)c.drawLine(left,mid-n*scale,right,mid-n*scale,p);
+   android.graphics.Path path=new android.graphics.Path();for(int i=0;i<10;i++){float x=left+i*step,y=mid-eqDraft[i]/4f*scale;if(i==0)path.moveTo(x,y);else path.lineTo(x,y);}
+   p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(GOLD);c.drawPath(path,p);p.setStyle(android.graphics.Paint.Style.FILL);
+   p.setTextSize(dp(9));p.setTextAlign(android.graphics.Paint.Align.CENTER);
+   for(int i=0;i<10;i++){float x=left+i*step;c.drawCircle(x,mid-eqDraft[i]/4f*scale,dp(3),p);c.drawText(bandNames[i],x,getHeight()-dp(5),p);}
+  }
+ }
+
  void applyEq(){
   if(!btdRoute()){eqStatus.setText("적용 불가 · BTD700 USB 출력 경로 확인 필요");return;}
-  if(audio.isMusicActive()){eqStatus.setText("음악을 잠시 멈춘 상태에서 EQ를 적용한 후 낮은 음량으로 재생하세요.");return;}
-  if(effect!=null)stopEq("EQ 재설정 중");
+  updateSessions();
+  if(selectedSession<=0||!sessions.containsKey(selectedSession)){eqDiagnostic="No announced player audio session; session 0 disabled";eqStatus.setText("세션 미확인 · 음악 앱을 종료 후 다시 실행하세요.");return;}
+  if(!audio.isMusicActive()){eqStatus.setText("음악을 낮은 음량으로 재생한 후 적용하세요.");return;}
+  final int id=selectedSession;
+  if(effect!=null&&attachedSession!=id){eqStatus.setText("기존 EQ를 먼저 끄세요.");return;}
+  eqDiagnostic="session="+id+" / "+sessions.get(id)+" / "+audioRoute();
   try{
    DynamicsProcessing.Config.Builder builder=new DynamicsProcessing.Config.Builder(DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,2,true,10,false,0,false,0,false);
-   effect=new DynamicsProcessing(0,0,builder.build());
-   if(!effect.hasControl()||effect.getEnabled())throw new IllegalStateException("다른 오디오 효과와 충돌하거나 제어권 없음");
-   effect.setInputGainAllChannelsTo(headroom());
+   if(effect==null){effect=new DynamicsProcessing(0,id,builder.build());if(!effect.hasControl()||effect.getEnabled())throw new IllegalStateException("다른 오디오 효과와 충돌하거나 제어권 없음");}else if(!effect.hasControl()||!eqEnabledByUs)throw new IllegalStateException("EQ 제어권 없음");
+   // Apply attenuation before changing filters. No system volume or automatic gain increase.
+   float safe=headroom();for(int ch=0;ch<effect.getChannelCount();ch++)safe=Math.min(safe,effect.getInputGainByChannelIndex(ch));effect.setInputGainAllChannelsTo(safe);
    for(int i=0;i<10;i++)effect.setPreEqBandAllChannelsTo(i,new DynamicsProcessing.EqBand(true,frequencies[i],eqDraft[i]/4f));
    if(!btdRoute())throw new IllegalStateException("출력 경로 변경");
-   if(effect.setEnabled(true)!=AudioEffect.SUCCESS)throw new IllegalStateException("효과 활성화 실패");
+   effect.setInputGainAllChannelsTo(headroom());
+   if(!eqEnabledByUs&&effect.setEnabled(true)!=AudioEffect.SUCCESS)throw new IllegalStateException("효과 활성화 실패");
    eqEnabledByUs=true;if(!effect.getEnabled()||!effect.hasControl())throw new IllegalStateException("효과 상태 확인 실패");
    for(int ch=0;ch<effect.getChannelCount();ch++){
     if(Math.abs(effect.getInputGainByChannelIndex(ch)-headroom())>0.15f)throw new IllegalStateException("프리앰프 확인 실패");
     for(int i=0;i<10;i++){DynamicsProcessing.EqBand band=effect.getPreEqBandByChannelIndex(ch,i);if(Math.abs(band.getGain()-eqDraft[i]/4f)>0.15f)throw new IllegalStateException("EQ 설정 확인 실패");}
    }
-   eqApplied=true;eqStatus.setText("ON · DSP 설정 확인 · 실제 음악 적용 여부는 청취 확인 필요");
-  }catch(Exception e){stopEq("EQ 사용 불가 · "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));}
+   eqApplied=true;attachedSession=id;eqDiagnostic+="\nDSP enabled; session="+id+" channels="+effect.getChannelCount();eqStatus.setText("ON · 11개 설정 확인 · 세션 "+id+" · 청취 확인 필요");
+  }catch(Exception e){eqDiagnostic+="\n"+e.toString();stopEq("EQ 사용 불가 · "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));}
  }
 
  static class Result{StringBuilder log=new StringBuilder();String error;boolean coherent=false;int state=-1,codec=-1,transport=-1,mode=-1,rate=-1,bits=-1,le=-1;String fw="미확인";}
