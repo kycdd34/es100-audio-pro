@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
    SeekBar bar=new SeekBar(this);bar.setMax(48);bar.setProgress(24);eqBars[i]=bar;row.addView(bar,new LinearLayout.LayoutParams(0,dp(40),1));
    TextView val=txt("0.0",12,GOLD);row.addView(val,new LinearLayout.LayoutParams(dp(48),-2));
    bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-    public void onProgressChanged(SeekBar b,int n,boolean user){eqDraft[k]=n-24;val.setText(String.format(Locale.ROOT,"%+.1f",(n-24)/4f));updateEqHeadroom();if(user&&eqApplied)eqStatus.setText("편집 중 · 기존 EQ 유지 · 다시 적용 필요");}
+    public void onProgressChanged(SeekBar b,int n,boolean user){eqDraft[k]=n-24;val.setText(String.format(Locale.ROOT,"%+.1f",(n-24)/4f));updateEqHeadroom();if(graph!=null)graph.invalidate();if(user&&eqApplied)eqStatus.setText("편집 중 · 기존 EQ 유지 · 다시 적용 필요");}
     public void onStartTrackingTouch(SeekBar b){b.getParent().requestDisallowInterceptTouchEvent(true);}
     public void onStopTrackingTouch(SeekBar b){b.getParent().requestDisallowInterceptTouchEvent(false);}
    });c.addView(row);
