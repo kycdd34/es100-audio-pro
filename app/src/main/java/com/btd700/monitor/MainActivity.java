@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
  final String[] bandNames={"31.5","63","125","250","500","1k","2k","4k","8k","16k"};
  final int[] eqDraft=new int[10]; final SeekBar[] eqBars=new SeekBar[10];
  TextView eqStatus,eqHeadroom; DynamicsProcessing effect; android.media.audiofx.Equalizer nativeEq; boolean nativeOwned=false; boolean eqApplied=false,eqEnabledByUs=false;
- final TreeMap<Integer,String> sessions=new TreeMap<>(); int selectedSession=-1,attachedSession=-1,preamp=-12; TextView sessionStatus; String eqDiagnostic=""; EqCurve graph; SeekBar preampBar; 
+ final TreeMap<Integer,String> sessions=new TreeMap<>(); final Set<Integer> dumpSessions=new HashSet<>(); boolean detecting=false; TextView dumpStatus; int selectedSession=-1,attachedSession=-1,preamp=-12; TextView sessionStatus; String eqDiagnostic=""; EqCurve graph; SeekBar preampBar; 
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  TextView txt(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(4),0,dp(4));return t;}
  GradientDrawable bg(int c){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(18));return d;}
@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);usb=getSystemService(UsbManager.class);audio=getSystemService(AudioManager.class);
  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BG);setContentView(root);
  root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(16)+x.left,dp(8)+x.top,dp(10)+x.right,dp(8)+x.bottom);return i;});root.requestApplyInsets();
- root.addView(txt("WIRELESS AUDIO  /  LIVE MONITOR",11,GOLD));title=txt("BTD700 Monitor 1.6",27,WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title);
+ root.addView(txt("WIRELESS AUDIO  /  LIVE MONITOR",11,GOLD));title=txt("BTD700 Monitor 1.7",27,WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title);
  status=txt("USB 연결 확인 중",14,GREEN);root.addView(status);
  ScrollView sc=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(1);sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
  LinearLayout c=card("ACTIVE BLUETOOTH CODEC");codec=txt("미확인",32,GOLD);codec.setTypeface(Typeface.DEFAULT,Typeface.BOLD);c.addView(codec);sub=txt("BTD700에서 직접 조회합니다.",13,GRAY);c.addView(sub);
@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
  acceptPanel(getIntent());
  IntentFilter f=new IntentFilter(PERMISSION);f.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);f.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,f,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,f);
  }
- @Override protected void onResume(){super.onResume();foreground=true;checkEqRoute();if(!initialScanDone||permissionReady){initialScanDone=true;permissionReady=false;scan(false);}else{UsbDevice d=find();String key=d==null?"":d.getDeviceName();if(!key.equals(deviceKey)){deviceKey=key;generation++;asked=false;reset(d==null?"BTD700 분리됨":"BTD700 연결됨 · 조회 버튼을 누르세요");allow.setEnabled(d!=null&&!usb.hasPermission(d));}}}
+ @Override protected void onResume(){super.onResume();foreground=true;updateDumpStatus();checkEqRoute();if(!initialScanDone||permissionReady){initialScanDone=true;permissionReady=false;scan(false);}else{UsbDevice d=find();String key=d==null?"":d.getDeviceName();if(!key.equals(deviceKey)){deviceKey=key;generation++;asked=false;reset(d==null?"BTD700 분리됨":"BTD700 연결됨 · 조회 버튼을 누르세요");allow.setEnabled(d!=null&&!usb.hasPermission(d));}}}
  @Override protected void onPause(){foreground=false;super.onPause();}
  @Override protected void onDestroy(){generation++;unregisterReceiver(receiver);unregisterReceiver(sessionReceiver);audio.unregisterAudioDeviceCallback(eqRouteCallback);stopEq("EQ 해제");io.shutdownNow();super.onDestroy();}
  UsbDevice find(){for(UsbDevice d:usb.getDeviceList().values())if(d.getVendorId()==Protocol.VID&&d.getProductId()==Protocol.PID)return d;return null;}
@@ -93,6 +93,9 @@ public class MainActivity extends Activity {
   LinearLayout c=card("10 BAND EQ / ANDROID DSP (실험)");
   eqStatus=txt("OFF · 설정값 편집 후 적용",14,GREEN);c.addView(eqStatus);
  sessionStatus=txt("재생 세션 탐지 대기",12,GRAY);c.addView(sessionStatus);
+ button(c,"실제 재생 세션 찾기 (고급)",()->discoverSessions(0));
+ dumpStatus=txt("DUMP 권한: 확인 전",12,GRAY);c.addView(dumpStatus);updateDumpStatus();
+ button(c,"고급 세션 권한 설정 안내",()->showDumpHelp());
  button(c,"재생 앱 선택 (여러 세션일 때)",()->chooseSession());
  graph=new EqCurve();c.addView(graph,new LinearLayout.LayoutParams(-1,dp(145)));
  LinearLayout pr=new LinearLayout(this);pr.setGravity(Gravity.CENTER_VERTICAL);pr.addView(txt("Preamp",12,GRAY),new LinearLayout.LayoutParams(dp(64),-2));preampBar=new SeekBar(this);preampBar.setMax(48);preampBar.setProgress(36);pr.addView(preampBar,new LinearLayout.LayoutParams(0,dp(40),1));TextView pv=txt("-3.0",12,GOLD);pr.addView(pv,new LinearLayout.LayoutParams(dp(48),-2));c.addView(pr);preampBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int n,boolean user){preamp=n-48;pv.setText(String.format(Locale.ROOT,"%+.2f",preamp/4f));updateEqHeadroom();if(graph!=null)graph.invalidate();if(user&&eqApplied)eqStatus.setText("편집 중 · 다시 적용");}public void onStartTrackingTouch(SeekBar b){b.getParent().requestDisallowInterceptTouchEvent(true);}public void onStopTrackingTouch(SeekBar b){b.getParent().requestDisallowInterceptTouchEvent(false);}});
@@ -109,8 +112,8 @@ public class MainActivity extends Activity {
    });c.addView(row);
   }
   eqHeadroom=txt("",12,GRAY);c.addView(eqHeadroom);updateEqHeadroom();
-  button(c,"EQ 적용 · 전체 설정 반영",()->applyEq());
- button(c,"호환 EQ 적용 (Android 기본 엔진)",()->applyNativeEq());
+  button(c,"EQ 적용 · 전체 설정 반영",()->{if(hasDump())discoverSessions(1);else applyEq();});
+ button(c,"호환 EQ 적용 (Android 기본 엔진)",()->{if(hasDump())discoverSessions(2);else applyNativeEq();});
  button(c,"갤럭시 음향 설정 열기",()->{try{startActivity(new Intent(android.provider.Settings.ACTION_SOUND_SETTINGS));}catch(Exception e){eqStatus.setText("시스템 설정 열기 실패");}});
  button(c,"EQ 진단 복사",()->{ClipboardManager cb=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cb.setPrimaryClip(ClipData.newPlainText("EQ diagnostic",eqDiagnostic+"\n"+sessionStatus.getText()+"\n"+eqStatus.getText()));Toast.makeText(this,"복사됨",Toast.LENGTH_SHORT).show();});
   button(c,"EQ 끄기",()->stopEq("OFF · EQ 해제"));
@@ -152,6 +155,7 @@ public class MainActivity extends Activity {
  }
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);acceptPanel(i);}
  void updateSessions(){
+  if(selectedSession>0&&!sessions.containsKey(selectedSession))selectedSession=-1;
   if(selectedSession<=0&&sessions.size()==1)selectedSession=sessions.firstKey();
   if(sessionStatus!=null)sessionStatus.setText("재생 세션 "+sessions.size()+"개 · "+(selectedSession>0&&sessions.containsKey(selectedSession)?sessions.get(selectedSession)+" #"+selectedSession:"앱 선택 필요"));
  }
@@ -182,10 +186,65 @@ public class MainActivity extends Activity {
   }
   return eqDraft[9]/4f;
  }
+ // Optional developer-granted DUMP permission. Read only current audio players locally.
+ boolean hasDump(){return checkSelfPermission("android.permission.DUMP")==android.content.pm.PackageManager.PERMISSION_GRANTED;}
+ void updateDumpStatus(){if(dumpStatus!=null)dumpStatus.setText(hasDump()?"DUMP 권한 허용 · 실제 재생 세션 검색 가능":"DUMP 권한 없음 · 음악 앱이 공개한 세션만 사용 가능");}
+ void showDumpHelp(){
+  String cmd="pm grant "+getPackageName()+" android.permission.DUMP";
+  new AlertDialog.Builder(this).setTitle("고급 재생 세션 권한")
+   .setMessage("선택 기능입니다. 안드로이드가 일반 앱에 숨기는 재생 세션 ID를 찾기 위해 DUMP 권한이 필요합니다. 권한은 ADB에서 사용자가 직접 허용해야 합니다. PC ADB에서는 adb shell "+cmd+" 를 실행하세요. 휴대폰 자체 ADB 셸에서는 아래 복사한 명령을 사용하세요. 앱은 오디오 진단의 현재 재생 세션 정보만 기기 내에서 분석하고 원본 덤프는 저장 또는 전송하지 않습니다. 사용 후 디버깅을 끄세요.")
+   .setPositiveButton("셸 명령 복사",(d,x)->{ClipboardManager cb=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cb.setPrimaryClip(ClipData.newPlainText("ADB grant",cmd));}).setNegativeButton("닫기",null).show();
+ }
+ void discoverSessions(int apply){
+  if(detecting)return;updateDumpStatus();
+  if(!hasDump()){eqStatus.setText("고급 세션 검색 권한 필요");eqDiagnostic="DUMP not granted";showDumpHelp();return;}
+  if(!btdRoute()||!audio.isMusicActive()){eqStatus.setText("BTD700에서 음악을 낮은 음량으로 재생한 후 검색하세요.");eqDiagnostic="No confirmed BTD700 media route or music inactive";return;}
+  final int routeId;
+  try{List<AudioDeviceInfo> routes=audio.getAudioDevicesForAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build());routeId=routes.get(0).getId();}catch(Exception e){eqStatus.setText("출력 경로 조회 실패");return;}
+  detecting=true;eqStatus.setText("실제 재생 세션 검색 중");
+  final int gen=generation;
+  io.execute(()->{
+   TreeMap<Integer,Integer> found=null;String err=null;java.lang.Process proc=null;
+   try{
+    proc=new ProcessBuilder("/system/bin/dumpsys","-t","3","audio").redirectErrorStream(true).start();
+    final java.lang.Process running=proc;
+    FutureTask<TreeMap<Integer,Integer>> task=new FutureTask<>(()->SessionProbe.parse(new java.io.InputStreamReader(running.getInputStream(),java.nio.charset.StandardCharsets.UTF_8),routeId,android.os.Process.myUid()));
+    Thread t=new Thread(task,"audio-session-parser");t.setDaemon(true);t.start();
+    if(!proc.waitFor(5,TimeUnit.SECONDS))throw new java.io.IOException("dumpsys timeout");
+    found=task.get(1,TimeUnit.SECONDS);
+    if(proc.exitValue()!=0)throw new java.io.IOException("dumpsys exit "+proc.exitValue());
+   }catch(Exception e){err=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}
+   finally{if(proc!=null){proc.destroy();try{proc.getInputStream().close();}catch(Exception ignored){}}}
+   final TreeMap<Integer,Integer> result=found;final String error=err;
+   ui.post(()->{
+    detecting=false;if(isDestroyed()||gen!=generation||!foreground)return;
+    if(error!=null||result==null){eqDiagnostic="DUMP session scan: "+error;eqStatus.setText("세션 검색 실패 · "+error);return;}
+    int old=selectedSession;
+    for(Integer id:dumpSessions)sessions.remove(id);dumpSessions.clear();
+    // Fresh current playback list is authoritative when DUMP is explicitly used.
+    sessions.clear();
+    for(Map.Entry<Integer,Integer> e:result.entrySet()){
+     int id=e.getKey(),uid=e.getValue();
+     String[] names=getPackageManager().getPackagesForUid(uid);
+     String label=names!=null&&names.length==1?names[0]:"음악 앱 UID "+uid;
+     sessions.put(id,label);dumpSessions.add(id);
+    }
+    if(attachedSession>0&&!sessions.containsKey(attachedSession))stopEq("재생 세션 변경 · EQ 해제");
+    selectedSession=sessions.containsKey(old)?old:-1;updateSessions();
+    eqDiagnostic="DUMP current media sessions="+result.size()+"; route ID="+routeId;
+    if(result.isEmpty()){eqStatus.setText("재생 세션 없음 · Samsung 진단 형식 또는 권한 제한");return;}
+    if(!btdRoute()){eqStatus.setText("출력 경로 변경 · 다시 검색");return;}
+    eqStatus.setText("실제 재생 세션 "+result.size()+"개 확인 · 선택 후 적용");
+    if(apply!=0&&selectedSession>0){if(apply==1)applyEq();else applyNativeEq();}
+   });
+  });
+ }
+
  void applyNativeEq(){
   if(effect!=null){eqStatus.setText("기존 DSP EQ를 먼저 끄세요.");return;}
   if(!btdRoute()){eqDiagnostic="Native route rejected: "+audioRoute();eqStatus.setText("호환 EQ 적용 불가 · BTD700 USB 경로 확인 필요");return;}
-  updateSessions();int id=selectedSession>0&&sessions.containsKey(selectedSession)?selectedSession:0;
+  updateSessions();int id=selectedSession>0&&sessions.containsKey(selectedSession)?selectedSession:-1;
+  if(id<=0){eqDiagnostic="No positive playback session; session 0 not used";eqStatus.setText("실제 음악 세션 필요 · 고급 세션 찾기를 이용하세요.");return;}
   if(nativeEq!=null&&attachedSession!=id){eqStatus.setText("기존 호환 EQ를 먼저 끄세요.");return;}
   eqDiagnostic="Native Equalizer session="+id+" / "+audioRoute();
   try{

@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+<uses-permission android:name="android.permission.DUMP"/>
 <uses-feature android:name="android.hardware.usb.host" android:required="true"/>
 <application android:allowBackup="false" android:label="BTD700 Monitor" android:theme="@android:style/Theme.Material.NoActionBar">
 <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter><intent-filter><action android:name="android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity>
