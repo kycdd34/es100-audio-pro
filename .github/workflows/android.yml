@@ -1,7 +1,7 @@
-name: Build Android APK
+name: Build BTD700 Monitor APK
 on:
   push:
-    branches: [main]
+    branches: [btd700-monitor]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,14 +20,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Check volume policy
-        run: |
-          mkdir -p /tmp/es100-tests
-          javac -d /tmp/es100-tests app/src/main/java/com/es100/audiopro/VolumePolicy.java tests/VolumePolicyTest.java
-          java -cp /tmp/es100-tests com.es100.audiopro.VolumePolicyTest
+      - name: Validate read-only HID protocol
+        run: java app/src/main/java/com/btd700/monitor/Protocol.java
       - run: gradle :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: ES100-Audio-Pro
+          name: BTD700-Monitor-1.0
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
